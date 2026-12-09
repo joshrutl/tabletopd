@@ -3,7 +3,7 @@
  *
  * - Keys are always numbers (`Number(id)`), so "13" and 13 can never be two different entries.
  * - It is reactive: cards read it with useSyncExternalStore (see useGameImage), so every mounted
- *   card for a game, on Discover, Game Night or My Shelf, re-renders the moment its cover is
+ *   card for a game, on Discover or My Shelf, re-renders the moment its cover is
  *   known. That fixes cards that mounted before a cover arrived and then never updated.
  * - It is mirrored to localStorage, so covers survive reloads and mobile browser restarts.
  *
@@ -11,7 +11,7 @@
  * subscribes to just its own id and nothing needs wrapping.
  */
 
-import type { Game, Shelf } from "./types";
+import type { Game } from "./types";
 import { validImageUrl } from "./images";
 
 const STORAGE_KEY = "tabletopd_img_cache_v1";
@@ -128,18 +128,6 @@ export function rememberCovers(games: Array<Pick<Game, "id" | "image" | "thumbna
     const url = validImageUrl(g.image) ?? validImageUrl(g.thumbnail);
     if (url) setCachedImage(g.id, url);
   }
-}
-
-/**
- * The game with a known cover merged in (from the store, else from the user's shelf entry), so a
- * card can render it on first paint. Returns the same object if it already has a cover or none
- * is known.
- */
-export function withKnownCover<T extends Pick<Game, "id" | "image" | "thumbnail">>(game: T, shelf?: Shelf): T {
-  if (validImageUrl(game.image) || validImageUrl(game.thumbnail)) return game;
-  const stored = shelf?.[game.id]?.game;
-  const url = getCachedImage(game.id) ?? validImageUrl(stored?.image) ?? validImageUrl(stored?.thumbnail);
-  return url ? { ...game, thumbnail: url } : game;
 }
 
 /* ----------------------------------- misses ---------------------------------- */

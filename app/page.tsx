@@ -13,7 +13,6 @@ import NavBar from "@/components/NavBar";
 import BottomNav, { type Tab } from "@/components/BottomNav";
 import DiscoverView from "@/components/DiscoverView";
 import ShelfView, { type ShelfSeg } from "@/components/ShelfView";
-import GameNightView from "@/components/GameNightView";
 import ProfileView from "@/components/ProfileView";
 import LogModal from "@/components/LogModal";
 import AuthModal from "@/components/AuthModal";
@@ -116,7 +115,6 @@ export default function Home() {
             {...handlers}
           />
         )}
-        {tab === "night" && <GameNightView shelf={shelf} {...handlers} />}
         {tab === "profile" && (
           <ProfileView
             shelf={shelf}

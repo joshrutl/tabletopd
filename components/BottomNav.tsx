@@ -1,13 +1,12 @@
 "use client";
 
-import { Compass, Library, User, Users } from "lucide-react";
+import { Compass, Library, User } from "lucide-react";
 
-export type Tab = "discover" | "shelf" | "night" | "profile";
+export type Tab = "discover" | "shelf" | "profile";
 
 const TABS: { id: Tab; label: string; icon: typeof Compass }[] = [
   { id: "discover", label: "Discover", icon: Compass },
   { id: "shelf", label: "My Shelf", icon: Library },
-  { id: "night", label: "Game Night", icon: Users },
   { id: "profile", label: "Profile", icon: User },
 ];
 
@@ -23,7 +22,7 @@ export default function BottomNav({ tab, onTab, shelfCount }: Props) {
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/90 backdrop-blur pb-[env(safe-area-inset-bottom)]"
     >
-      <ul className="mx-auto grid max-w-2xl grid-cols-4">
+      <ul className="mx-auto grid max-w-2xl grid-cols-3">
         {TABS.map(({ id, label, icon: Icon }) => {
           const active = id === tab;
           return (

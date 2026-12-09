@@ -13,7 +13,7 @@ import {
 } from "./imageCache";
 
 /*
- * One shared, queued cover fetcher for every screen (Discover, My Shelf, Game Night, Profile...).
+ * One shared, queued cover fetcher for every screen (Discover, My Shelf, Profile...).
  *
  * Cards ask for a cover by id. Asks are collected for 50ms, de-duplicated, and anything already
  * known (memory / localStorage) is dropped. What's left goes out as clean sequential batches of
@@ -117,19 +117,6 @@ function lookup(rawId: string): Promise<string | null> {
     if (!flushTimer) flushTimer = setTimeout(flush, DEBOUNCE_MS);
   }
   return p;
-}
-
-/**
- * Starts fetching covers for these games right away (used by screens that know their list up
- * front, e.g. Game Night), without waiting for each card to scroll into view. Games that
- * already carry a cover, or are already known, are skipped.
- */
-export function prefetchImages(games: Game[]): void {
-  for (const g of games) {
-    if (!/^\d+$/.test(g.id)) continue;
-    if (validImageUrl(g.image) || validImageUrl(g.thumbnail)) continue;
-    void lookup(g.id);
-  }
 }
 
 /**
