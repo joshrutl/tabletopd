@@ -10,6 +10,8 @@ export interface CardHandlers {
   onToggleOwned: (g: Game) => void;
   onToggleWishlist: (g: Game) => void;
   onLog: (g: Game) => void;
+  /** Open the quick-view details popup (opened by the cover and the title) */
+  onDetails: (g: Game) => void;
 }
 
 interface Props extends CardHandlers {
@@ -99,14 +101,23 @@ export function Poster({
   );
 }
 
-export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist, onLog }: Props) {
+export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist, onLog, onDetails }: Props) {
   const btn =
     "inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs font-semibold transition active:scale-95";
 
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-lg border border-line bg-surface transition duration-200 hover:-translate-y-0.5 hover:border-emerald/50 hover:shadow-xl hover:shadow-black/40">
       <div className="relative aspect-[3/4] w-full overflow-hidden">
-        <Poster game={game} clearOverlay className="h-full w-full transition duration-300 group-hover:scale-105" />
+        {/* The cover opens the details popup. The Wishlist button below is a sibling, not a child,
+            so pressing it never reaches this button. */}
+        <button
+          type="button"
+          onClick={() => onDetails(game)}
+          aria-label={`View details: ${game.name}`}
+          className="absolute inset-0 block h-full w-full cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald"
+        >
+          <Poster game={game} clearOverlay className="h-full w-full transition duration-300 group-hover:scale-105" />
+        </button>
 
         {/* Wishlist: always-visible round button on the poster */}
         <button
@@ -115,7 +126,7 @@ export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist,
           aria-pressed={Boolean(entry?.wishlist)}
           aria-label={`${entry?.wishlist ? "Remove from wishlist" : "Add to wishlist"}: ${game.name}`}
           title="Wishlist"
-          className={`absolute left-2 top-2 rounded-full border p-1.5 backdrop-blur-sm transition active:scale-90 ${
+          className={`absolute left-2 top-2 z-10 rounded-full border p-1.5 backdrop-blur-sm transition active:scale-90 ${
             entry?.wishlist
               ? "border-amber bg-amber text-bg"
               : "border-white/25 bg-black/60 text-white hover:border-amber hover:text-amber"
@@ -125,7 +136,7 @@ export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist,
         </button>
 
         {entry && entry.rating > 0 && (
-          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-xs font-semibold text-emerald">
+          <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-xs font-semibold text-emerald">
             <Star size={11} fill="currentColor" /> {entry.rating.toFixed(1)}
           </span>
         )}
@@ -133,7 +144,7 @@ export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist,
         {(game.maxPlayers > 0 || game.playingTime > 0) && (
           <div
             title={game.estimated ? "Estimated from category — live data replaces this with a BGG token" : undefined}
-            className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white/90 backdrop-blur-sm"
+            className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white/90 backdrop-blur-sm"
           >
             {game.maxPlayers > 0 && (
               <>
@@ -151,8 +162,15 @@ export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist,
       </div>
 
       <div className="px-3 pt-2.5">
-        <h3 className="truncate text-sm font-semibold text-white" title={game.name}>
-          {game.name}
+        <h3 className="text-sm font-semibold text-white">
+          <button
+            type="button"
+            onClick={() => onDetails(game)}
+            title={game.name}
+            className="block w-full cursor-pointer truncate text-left transition hover:text-emerald hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald"
+          >
+            {game.name}
+          </button>
         </h3>
         <p className="mt-0.5 flex items-center justify-between text-xs text-muted">
           <span>{game.yearPublished ?? "—"}</span>

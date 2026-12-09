@@ -95,6 +95,7 @@ export default function ShelfView({
           openId={openListId}
           onOpen={onOpenList}
           onLog={handlers.onLog}
+          onDetails={handlers.onDetails}
           shelf={shelf}
           username={username}
         />

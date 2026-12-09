@@ -177,3 +177,73 @@ export async function getThings(ids: string[]): Promise<ThingsResult> {
   }
   return { things, fetched, failed };
 }
+
+/* ------------------------------ game details ------------------------------ */
+
+/** The descriptive fields of a BGG <item> (description, categories, mechanics...). */
+export interface ThingDetails {
+  description: string | null;
+  categories: string[];
+  mechanics: string[];
+  designers: string[];
+  minAge: number | null;
+  weight: number | null;
+}
+
+const detailsCache = ((globalThis as unknown as { __bggDetails?: Map<string, { d: ThingDetails; until: number }> })
+  .__bggDetails ??= new Map());
+
+/** BGG descriptions are HTML-ish text with entity-encoded markup and line breaks; make it plain. */
+function cleanDescription(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = decodeHtmlEntities(raw)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!text) return null;
+  return text.length > 1200 ? `${text.slice(0, 1200).replace(/\s+\S*$/, "")}…` : text;
+}
+
+/**
+ * Description, categories, mechanics and more for one game, from BGG's /thing endpoint.
+ * Needs BGG_API_TOKEN. Returns null if BGG can't be reached; cached in-process for 6 hours.
+ */
+export async function getThingDetails(id: string): Promise<ThingDetails | null> {
+  const hit = detailsCache.get(id);
+  if (hit && hit.until > Date.now()) return hit.d;
+
+  try {
+    const data = await limited(async () => {
+      const res = (await bggFetch(`${BGG}/thing?id=${encodeURIComponent(id)}&stats=1`)) as {
+        items?: { item?: unknown };
+      };
+      await sleep(PAUSE_BETWEEN_BATCHES_MS);
+      return res;
+    });
+    const item = toArray(data.items?.item)[0] as Record<string, any> | undefined;
+    if (!item) return null;
+
+    const links = toArray(item.link) as Array<Record<string, string>>;
+    const names = (type: string) =>
+      links.filter((l) => l["@_type"] === type).map((l) => decodeHtmlEntities(String(l["@_value"])));
+    const weight = num(item.statistics?.ratings?.averageweight?.["@_value"], 0);
+    const minAge = num(item.minage?.["@_value"], 0);
+
+    const details: ThingDetails = {
+      description: cleanDescription(item.description),
+      categories: names("boardgamecategory"),
+      mechanics: names("boardgamemechanic"),
+      designers: names("boardgamedesigner").filter((d) => d !== "(Uncredited)"),
+      minAge: minAge > 0 ? minAge : null,
+      weight: weight > 0 ? Math.round(weight * 10) / 10 : null,
+    };
+    if (detailsCache.size >= 500) detailsCache.delete(detailsCache.keys().next().value as string);
+    detailsCache.set(id, { d: details, until: Date.now() + THING_TTL_MS });
+    return details;
+  } catch (e) {
+    console.error(`[bgg] details for ${id} failed:`, e instanceof Error ? e.message : e);
+    return null;
+  }
+}

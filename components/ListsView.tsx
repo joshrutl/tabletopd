@@ -1,7 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Check, Globe, Image as ImageIcon, Link2, ListOrdered, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Globe,
+  Image as ImageIcon,
+  Link2,
+  ListOrdered,
+  Lock,
+  Pencil,
+  PenLine,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import type { Game, GameList, Shelf } from "@/lib/types";
 import type { ListsState } from "@/lib/useLists";
 import { shelfStats } from "@/lib/stats";
@@ -69,12 +81,13 @@ interface Props {
   openId: string | null;
   onOpen: (id: string | null) => void;
   onLog: (g: Game) => void;
+  onDetails: (g: Game) => void;
   /** For star ratings and stats on the share graphic */
   shelf: Shelf;
   username: string | null;
 }
 
-export default function ListsView({ listsState, signedIn, openId, onOpen, onLog, shelf, username }: Props) {
+export default function ListsView({ listsState, signedIn, openId, onOpen, onLog, onDetails, shelf, username }: Props) {
   const { lists, saveList, deleteList } = listsState;
   const [editing, setEditing] = useState<GameList | "new" | null>(null);
   const [copied, setCopied] = useState(false);
@@ -190,20 +203,41 @@ export default function ListsView({ listsState, signedIn, openId, onOpen, onLog,
         ) : (
           <ol className="space-y-2">
             {open.items.map((it, i) => (
-              <li key={it.game.id}>
+              <li
+                key={it.game.id}
+                className="flex items-center gap-3 rounded-xl border border-line bg-surface p-2.5 transition hover:border-emerald/60"
+              >
+                {open.isRanked && (
+                  <span className="w-9 flex-none text-center text-xl font-extrabold text-emerald">#{i + 1}</span>
+                )}
+                {/* Cover and title open the details popup; Log/Rate stays one tap away at the right. */}
                 <button
-                  onClick={() => onLog(it.game)}
-                  className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface p-2.5 text-left transition hover:border-emerald/60"
+                  type="button"
+                  onClick={() => onDetails(it.game)}
+                  aria-label={`View details: ${it.game.name}`}
+                  className="flex-none cursor-pointer"
                 >
-                  {open.isRanked && (
-                    <span className="w-9 flex-none text-center text-xl font-extrabold text-emerald">#{i + 1}</span>
-                  )}
-                  <Poster game={it.game} className="h-20 w-14 flex-none rounded" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold text-white">{it.game.name}</span>
-                    <span className="text-xs text-muted">{it.game.yearPublished ?? "—"}</span>
-                    {it.note && <span className="mt-1 block text-sm text-white/75">{it.note}</span>}
-                  </span>
+                  <Poster game={it.game} className="h-20 w-14 rounded transition hover:opacity-90" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onDetails(it.game)}
+                    className="block max-w-full cursor-pointer truncate text-left font-semibold text-white transition hover:text-emerald hover:underline"
+                  >
+                    {it.game.name}
+                  </button>
+                  <span className="text-xs text-muted">{it.game.yearPublished ?? "—"}</span>
+                  {it.note && <span className="mt-1 block text-sm text-white/75">{it.note}</span>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onLog(it.game)}
+                  aria-label={`Log or rate: ${it.game.name}`}
+                  title="Log / Rate"
+                  className="flex-none rounded-full border border-line p-2 text-white/70 transition hover:border-emerald hover:text-emerald"
+                >
+                  <PenLine size={15} />
                 </button>
               </li>
             ))}

@@ -15,6 +15,7 @@ import DiscoverView from "@/components/DiscoverView";
 import ShelfView, { type ShelfSeg } from "@/components/ShelfView";
 import ProfileView from "@/components/ProfileView";
 import LogModal from "@/components/LogModal";
+import GameDetailsModal from "@/components/GameDetailsModal";
 import AuthModal from "@/components/AuthModal";
 import MigrationModal from "@/components/MigrationModal";
 
@@ -66,12 +67,14 @@ export default function Home() {
     switchTab("shelf");
   };
   const [logging, setLogging] = useState<Game | null>(null);
+  const [details, setDetails] = useState<Game | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
 
   const handlers = {
     onToggleOwned: (g: Game) => toggle(g, "owned"),
     onToggleWishlist: (g: Game) => toggle(g, "wishlist"),
     onLog: setLogging,
+    onDetails: setDetails,
   };
 
   return (
@@ -119,6 +122,7 @@ export default function Home() {
           <ProfileView
             shelf={shelf}
             onOpen={setLogging}
+            onDetails={setDetails}
             auth={auth}
             top={top}
             onSignIn={() => setAuthOpen(true)}
@@ -141,6 +145,17 @@ export default function Home() {
       </main>
 
       <BottomNav tab={tab} onTab={switchTab} shelfCount={Object.keys(shelf).length} />
+
+      {details && (
+        <GameDetailsModal
+          game={details}
+          entry={shelf[details.id]}
+          onClose={() => setDetails(null)}
+          onToggleOwned={handlers.onToggleOwned}
+          onToggleWishlist={handlers.onToggleWishlist}
+          onLog={setLogging}
+        />
+      )}
 
       {logging && (
         <LogModal

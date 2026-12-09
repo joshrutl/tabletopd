@@ -35,6 +35,28 @@ interface Indexed {
   easyRank: number;
   /** Best rank among the heavier categories (strategy/thematic/wargames); Infinity if none. */
   heavyRank: number;
+  /** BGG sub-rankings the game appears in, best first, as readable labels ("Strategy Game"). */
+  types: string[];
+}
+
+const TYPE_LABELS: Array<[keyof Row, string]> = [
+  ["strategygames_rank", "Strategy Game"],
+  ["thematic_rank", "Thematic Game"],
+  ["wargames_rank", "War Game"],
+  ["familygames_rank", "Family Game"],
+  ["partygames_rank", "Party Game"],
+  ["abstracts_rank", "Abstract Strategy"],
+  ["childrensgames_rank", "Children's Game"],
+  ["cgs_rank", "Customizable Game"],
+];
+
+/** Labels for the BGG sub-rankings this row appears in, best-ranked first (at most 3). */
+function typesOf(r: Row): string[] {
+  return TYPE_LABELS.map(([key, label]) => ({ label, rank: Number(r[key]) }))
+    .filter((t) => t.rank > 0)
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, 3)
+    .map((t) => t.label);
 }
 
 const CSV_PATH = path.join(process.cwd(), "data", "boardgames_ranks.csv");
@@ -110,10 +132,31 @@ export function getCsvIndex(): Indexed[] | null {
       usersRated: Number(r.usersrated) || 0,
       easyRank: Math.min(rk(r.familygames_rank), rk(r.abstracts_rank), rk(r.partygames_rank)),
       heavyRank: Math.min(rk(r.strategygames_rank), rk(r.thematic_rank), rk(r.wargames_rank)),
+      types: typesOf(r),
     });
   }
   g.__bggCsvIndex = index;
   return index;
+}
+
+/** What the rankings file knows about a game, for the details popup. Null if it isn't in the file. */
+export interface CsvInfo {
+  rank: number | null;
+  usersRated: number;
+  /** BGG's Bayesian ("geek") rating, 0 when unrated */
+  geekRating: number;
+  types: string[];
+}
+
+const gi = globalThis as unknown as { __bggCsvById?: Map<string, Indexed> };
+
+export function getCsvInfo(id: string): CsvInfo | null {
+  if (!gi.__bggCsvById) {
+    gi.__bggCsvById = new Map((getCsvIndex() ?? []).map((i) => [i.game.id, i]));
+  }
+  const i = gi.__bggCsvById.get(id);
+  if (!i) return null;
+  return { rank: i.rank > 0 ? i.rank : null, usersRated: i.usersRated, geekRating: i.bayes, types: i.types };
 }
 
 const CURRENT_YEAR = new Date().getFullYear();

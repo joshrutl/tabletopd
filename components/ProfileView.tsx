@@ -17,6 +17,8 @@ import FriendsView from "./FriendsView";
 interface Props {
   shelf: Shelf;
   onOpen: (g: Game) => void;
+  /** Opens the details popup (used by the friends activity feed) */
+  onDetails: (g: Game) => void;
   auth: Auth;
   top: TopFourState;
   onSignIn: () => void;
@@ -329,7 +331,7 @@ export default function ProfileView(props: Props) {
         </div>
       )}
       {userId && view === "friends" ? (
-        <FriendsView userId={userId} onLog={props.onOpen} />
+        <FriendsView userId={userId} onLog={props.onDetails} />
       ) : (
         <ProfileMe {...props} />
       )}
