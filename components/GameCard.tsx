@@ -28,8 +28,8 @@ export function playerLabel(g: Game): string {
 
 /**
  * A game's cover, with its fallbacks:
- *  1. the cover image: a plain <img> (no image optimizer, so no per-image quota) showing the BGG
- *     thumbnail by default, or the full-size image with quality="full" (details popup only)
+ *  1. the cover image: a plain <img> (no image optimizer, so no per-image quota) showing BGG's
+ *     <image> cover (sharp at card size), or its <thumbnail> when there is no <image>
  *  2. the styled title card, if the image can't load
  * The image is layered above a shimmer and the title card, so it shows as soon as it paints,
  * including in server-rendered HTML before any JavaScript runs.
@@ -38,20 +38,17 @@ export function Poster({
   game,
   className = "",
   clearOverlay = false,
-  quality = "thumb",
   priority = false,
 }: {
   game: Game;
   className?: string;
   /** Leave room for card overlay buttons above the placeholder title. */
   clearOverlay?: boolean;
-  /** "thumb" (default) for grids and lists; "full" only for the details popup. */
-  quality?: "thumb" | "full";
   /** Load eagerly at high priority (first row of cards on screen). Everything else lazy-loads. */
   priority?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { src, resolving } = useGameImage(game, ref, quality);
+  const { src, resolving } = useGameImage(game, ref);
 
   // Track state per URL, so a new URL starts clean without a reset effect.
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);

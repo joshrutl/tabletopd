@@ -18,15 +18,6 @@ export function validImageUrl(raw: string | null | undefined): string | null {
   }
 }
 
-/**
- * True for BGG's full-size ("__original") image URLs. Grids and lists must only show thumbnails,
- * so cover URLs of this kind found in caches (older `game_images` rows, saved shelf games) are
- * treated as "no cover yet" and re-resolved to a thumbnail. Only the details popup uses full size.
- */
-export function isFullSizeUrl(url: string): boolean {
-  return url.includes("__original");
-}
-
 /** First usable URL among several candidates (e.g. BGG's <image> then <thumbnail>). */
 export function firstValidImageUrl(...candidates: Array<string | null | undefined>): string | null {
   for (const c of candidates) {

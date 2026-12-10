@@ -130,7 +130,6 @@ export default function GameDetailsModal({ game, entry, onClose, onToggleOwned, 
             {/* The popup is the one place that uses the full-size image (everything else uses thumbnails). */}
             <Poster
               game={{ ...game, image: details?.image ?? game.image }}
-              quality="full"
               priority
               className="h-40 w-28 flex-none rounded-lg border border-line"
             />

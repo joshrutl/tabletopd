@@ -1,5 +1,5 @@
 import { createAdminClient, createAnonClient } from "./supabase/admin";
-import { isFullSizeUrl, validImageUrl } from "./images";
+import { validImageUrl } from "./images";
 import { getThings, type Thing } from "./bgg";
 
 const CACHE_TIMEOUT_MS = 4000;
@@ -40,8 +40,7 @@ export async function resolveImageIds(ids: string[]): Promise<ResolvedImages> {
         .abortSignal(AbortSignal.timeout(CACHE_TIMEOUT_MS));
       for (const row of data ?? []) {
         const url = validImageUrl(row.image_url);
-        // Older rows hold full-size URLs; skip those so a thumbnail is fetched from BGG instead.
-        if (url && !isFullSizeUrl(url)) images[String(row.bgg_id)] = url;
+        if (url) images[String(row.bgg_id)] = url;
       }
       remaining = unique.filter((id) => !images[id]);
     } catch {
@@ -55,7 +54,7 @@ export async function resolveImageIds(ids: string[]): Promise<ResolvedImages> {
   const transient: string[] = [];
   for (const id of remaining) {
     const t = things.get(id);
-    const url = t ? validImageUrl(t.thumbnail) ?? validImageUrl(t.image) : null; // cards use thumbnails
+    const url = t ? validImageUrl(t.image) ?? validImageUrl(t.thumbnail) : null; // BGG's <image>, then <thumbnail>
     if (url) {
       images[id] = url;
       fresh[id] = url;
@@ -98,7 +97,7 @@ export async function saveImages(rows: Record<string, string>): Promise<void> {
 export function imagesFromThings(things: Thing[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const t of things) {
-    const url = validImageUrl(t.thumbnail) ?? validImageUrl(t.image); // cards use thumbnails
+    const url = validImageUrl(t.image) ?? validImageUrl(t.thumbnail); // BGG's <image>, then <thumbnail>
     if (url) out[t.id] = url;
   }
   return out;

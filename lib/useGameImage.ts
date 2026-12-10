@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import type { Game } from "./types";
-import { isFullSizeUrl, validImageUrl } from "./images";
+import { validImageUrl } from "./images";
 import {
   clearImageMiss,
   getCachedImage,
@@ -125,18 +125,9 @@ function lookup(rawId: string): Promise<string | null> {
  * the store so other cards for the same game get it. Otherwise the cover is looked up once the
  * element scrolls near the viewport. `resolving` is true until that lookup finishes.
  */
-export function useGameImage(game: Game, ref: RefObject<Element | null>, quality: "thumb" | "full" = "thumb") {
-  // Grids and lists use the small thumbnail; only the details popup asks for the full-size image.
-  // A saved game can carry a full-size URL as its "thumbnail" (older versions stored those); skip
-  // it in grids so a real thumbnail is looked up instead of downloading the big image for a card.
-  const thumb = (u: string | null | undefined) => {
-    const v = validImageUrl(u);
-    return v && !isFullSizeUrl(v) ? v : null;
-  };
-  const direct =
-    quality === "full"
-      ? (validImageUrl(game.image) ?? validImageUrl(game.thumbnail))
-      : (thumb(game.thumbnail) ?? thumb(game.image));
+export function useGameImage(game: Game, ref: RefObject<Element | null>) {
+  // BGG's <image> (the sharp, full-size cover) first; <thumbnail> (tiny, 150px) only if there is none.
+  const direct = validImageUrl(game.image) ?? validImageUrl(game.thumbnail);
   const numeric = /^\d+$/.test(game.id);
 
   // Subscribes this card to its own id: re-renders only when its cover changes.
@@ -148,8 +139,8 @@ export function useGameImage(game: Game, ref: RefObject<Element | null>, quality
 
   // A game that already has a cover (e.g. a My Shelf item) teaches it to the shared store.
   useEffect(() => {
-    if (direct && quality === "thumb") setCachedImage(game.id, direct);
-  }, [direct, game.id, quality]);
+    if (direct) setCachedImage(game.id, direct);
+  }, [direct, game.id]);
 
   const [settled, setSettled] = useState(false);
 
