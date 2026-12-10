@@ -8,7 +8,9 @@ export interface GameDetails {
   geekRating: number | null;
   /** Readable game types from BGG sub-rankings: "Strategy Game", "Family Game"... */
   types: string[];
-  /** The next four need BGG_API_TOKEN on the server; they are empty without it. */
+  /** The next five need BGG_API_TOKEN on the server; they are empty without it. */
+  /** Full-size cover (the popup is the only place that uses it) */
+  image: string | null;
   description: string | null;
   categories: string[];
   mechanics: string[];

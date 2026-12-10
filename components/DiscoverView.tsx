@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import type { Shelf } from "@/lib/types";
 import type { Discover } from "@/lib/useDiscover";
 import { describeFilter, NO_FILTER, QUICK_MAX, SORT_HEADINGS } from "@/lib/filters";
 import type { CardHandlers } from "./GameCard";
 import GameGrid from "./GameGrid";
+import GameGridSkeleton from "./GameGridSkeleton";
 import FilterPanel, { Chip } from "./FilterPanel";
 
 interface Props extends CardHandlers {
@@ -49,7 +50,6 @@ export default function DiscoverView({ d, shelf, ...handlers }: Props) {
             <span className="rounded-full bg-amber px-1.5 text-xs font-bold text-bg">{activeCount}</span>
           )}
         </button>
-        {d.loading && <Loader2 size={16} className="ml-auto animate-spin text-emerald" />}
       </div>
 
       <h1 className="mb-4 text-sm font-semibold uppercase tracking-widest text-muted">
@@ -73,7 +73,18 @@ export default function DiscoverView({ d, shelf, ...handlers }: Props) {
         <p className="py-20 text-center text-muted">No games match. Try another search or filter.</p>
       )}
 
-      <GameGrid games={d.games} shelf={shelf} {...handlers} />
+      {/* Nothing on screen yet: card-shaped skeletons. Otherwise keep the current cards (dimmed)
+          while the next set loads, so the page never flashes empty. */}
+      {d.loading && d.games.length === 0 ? (
+        <GameGridSkeleton count={12} />
+      ) : (
+        <div
+          aria-busy={d.loading}
+          className={`transition-opacity duration-200 ${d.loading ? "pointer-events-none opacity-50" : "opacity-100"}`}
+        >
+          <GameGrid games={d.games} shelf={shelf} prioritizeFirst={6} {...handlers} />
+        </div>
+      )}
 
       {panelOpen && (
         <FilterPanel

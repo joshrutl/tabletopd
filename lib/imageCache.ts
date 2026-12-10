@@ -125,7 +125,7 @@ export function forgetCachedImage(id: Id): void {
 export function rememberCovers(games: Array<Pick<Game, "id" | "image" | "thumbnail">>): void {
   for (const g of games) {
     if (!g || getCachedImage(g.id)) continue;
-    const url = validImageUrl(g.image) ?? validImageUrl(g.thumbnail);
+    const url = validImageUrl(g.thumbnail) ?? validImageUrl(g.image); // cards show thumbnails
     if (url) setCachedImage(g.id, url);
   }
 }

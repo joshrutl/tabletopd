@@ -24,6 +24,8 @@ export interface SearchResponse {
   sortApplied?: boolean;
   /** True when a BGG token is configured, so the "Hot on BGG" sort can be offered */
   hotAvailable?: boolean;
+  /** True when this is a quick local stand-in for a live result; the client should fetch the real one */
+  provisional?: boolean;
   note?: string;
 }
 

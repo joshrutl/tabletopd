@@ -127,7 +127,14 @@ export default function GameDetailsModal({ game, entry, onClose, onToggleOwned, 
         <div className="flex-1 overflow-y-auto overscroll-contain">
           {/* Header: cover, title, key facts */}
           <header className="flex gap-4 p-5 pr-12">
-            <Poster game={game} className="h-40 w-28 flex-none rounded-lg border border-line" />
+            {/* The popup is the one place that uses the full-size image (everything else uses thumbnails). */}
+            <Poster
+              game={{ ...game, image: details?.image ?? game.image }}
+              quality="full"
+              sizes="128px"
+              priority
+              className="h-40 w-28 flex-none rounded-lg border border-line"
+            />
             <div className="min-w-0">
               <h2 className="text-xl font-bold leading-tight text-white">{game.name}</h2>
               <p className="mt-0.5 text-sm text-muted">{game.yearPublished ?? "Year unknown"}</p>

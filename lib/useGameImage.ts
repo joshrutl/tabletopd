@@ -125,8 +125,12 @@ function lookup(rawId: string): Promise<string | null> {
  * the store so other cards for the same game get it. Otherwise the cover is looked up once the
  * element scrolls near the viewport. `resolving` is true until that lookup finishes.
  */
-export function useGameImage(game: Game, ref: RefObject<Element | null>) {
-  const direct = validImageUrl(game.image) ?? validImageUrl(game.thumbnail);
+export function useGameImage(game: Game, ref: RefObject<Element | null>, quality: "thumb" | "full" = "thumb") {
+  // Grids and lists use the small thumbnail; only the details popup asks for the full-size image.
+  const direct =
+    quality === "full"
+      ? (validImageUrl(game.image) ?? validImageUrl(game.thumbnail))
+      : (validImageUrl(game.thumbnail) ?? validImageUrl(game.image));
   const numeric = /^\d+$/.test(game.id);
 
   // Subscribes this card to its own id: re-renders only when its cover changes.
@@ -138,8 +142,8 @@ export function useGameImage(game: Game, ref: RefObject<Element | null>) {
 
   // A game that already has a cover (e.g. a My Shelf item) teaches it to the shared store.
   useEffect(() => {
-    if (direct) setCachedImage(game.id, direct);
-  }, [direct, game.id]);
+    if (direct && quality === "thumb") setCachedImage(game.id, direct);
+  }, [direct, game.id, quality]);
 
   const [settled, setSettled] = useState(false);
 

@@ -182,6 +182,8 @@ export async function getThings(ids: string[]): Promise<ThingsResult> {
 
 /** The descriptive fields of a BGG <item> (description, categories, mechanics...). */
 export interface ThingDetails {
+  /** Full-size cover, for the details popup (cards use the thumbnail) */
+  image: string | null;
   description: string | null;
   categories: string[];
   mechanics: string[];
@@ -232,6 +234,7 @@ export async function getThingDetails(id: string): Promise<ThingDetails | null> 
     const minAge = num(item.minage?.["@_value"], 0);
 
     const details: ThingDetails = {
+      image: firstValidImageUrl(item.image, item.thumbnail),
       description: cleanDescription(item.description),
       categories: names("boardgamecategory"),
       mechanics: names("boardgamemechanic"),

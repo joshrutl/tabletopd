@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
     usersRated: csv?.usersRated || null,
     geekRating: csv?.geekRating ? Math.round(csv.geekRating * 10) / 10 : null,
     types: csv?.types ?? [],
+    image: live?.image ?? null,
     description: live?.description ?? null,
     categories: live?.categories ?? [],
     mechanics: live?.mechanics ?? [],

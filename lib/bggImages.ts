@@ -54,7 +54,7 @@ export async function resolveImageIds(ids: string[]): Promise<ResolvedImages> {
   const transient: string[] = [];
   for (const id of remaining) {
     const t = things.get(id);
-    const url = t ? validImageUrl(t.image) ?? validImageUrl(t.thumbnail) : null;
+    const url = t ? validImageUrl(t.thumbnail) ?? validImageUrl(t.image) : null; // cards use thumbnails
     if (url) {
       images[id] = url;
       fresh[id] = url;
@@ -97,7 +97,7 @@ export async function saveImages(rows: Record<string, string>): Promise<void> {
 export function imagesFromThings(things: Thing[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const t of things) {
-    const url = validImageUrl(t.image) ?? validImageUrl(t.thumbnail);
+    const url = validImageUrl(t.thumbnail) ?? validImageUrl(t.image); // cards use thumbnails
     if (url) out[t.id] = url;
   }
   return out;

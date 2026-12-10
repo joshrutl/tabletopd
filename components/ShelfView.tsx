@@ -7,6 +7,7 @@ import { isPlayed } from "@/lib/useShelf";
 import type { ListsState } from "@/lib/useLists";
 import type { CardHandlers } from "./GameCard";
 import GameGrid from "./GameGrid";
+import GameGridSkeleton from "./GameGridSkeleton";
 import ListsView from "./ListsView";
 
 export type ShelfSeg = "owned" | "played" | "wishlist" | "lists";
@@ -32,6 +33,8 @@ interface Props extends CardHandlers {
   openListId: string | null;
   onOpenList: (id: string | null) => void;
   username: string | null;
+  /** False until the shelf has finished loading (auth check + saved games) */
+  shelfReady: boolean;
 }
 
 export default function ShelfView({
@@ -43,6 +46,7 @@ export default function ShelfView({
   openListId,
   onOpenList,
   username,
+  shelfReady,
   ...handlers
 }: Props) {
   const [q, setQ] = useState("");
@@ -122,7 +126,11 @@ export default function ShelfView({
             )}
           </div>
 
-          {games.length === 0 ? (
+          {!shelfReady ? (
+            // Your shelf is still loading (sign-in check, then your saved games): show the grid in outline
+            // instead of an empty-shelf message.
+            <GameGridSkeleton count={8} />
+          ) : games.length === 0 ? (
             <p className="py-20 text-center text-muted">
               {needle ? "No games on this shelf match your search." : current?.empty}
             </p>

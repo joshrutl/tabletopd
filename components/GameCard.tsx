@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { Bookmark, Check, Clock, PenLine, Star, Users } from "lucide-react";
 import type { Game, ShelfEntry } from "@/lib/types";
 import { useGameImage } from "@/lib/useGameImage";
@@ -17,6 +18,8 @@ export interface CardHandlers {
 interface Props extends CardHandlers {
   game: Game;
   entry?: ShelfEntry;
+  /** Eager-load this card's cover (first row on screen) */
+  priority?: boolean;
 }
 
 export function playerLabel(g: Game): string {
@@ -24,39 +27,65 @@ export function playerLabel(g: Game): string {
   return g.minPlayers === g.maxPlayers ? `${g.minPlayers}p` : `${g.minPlayers}–${g.maxPlayers}p`;
 }
 
+/** Grid-card cover widths by breakpoint (2 / 3 / 4 / 5 / 6 columns), so Next sizes images to fit. */
+export const CARD_IMAGE_SIZES = "(max-width: 640px) 46vw, (max-width: 768px) 30vw, (max-width: 1024px) 23vw, (max-width: 1280px) 18vw, 190px";
+
+/**
+ * A game's cover, with its fallbacks:
+ *  1. the optimized image (next/image) -- thumbnail by default, full size with quality="full"
+ *  2. the plain image URL, if the optimizer can't serve it (blocked, over quota...)
+ *  3. the styled title card, if the image can't load at all
+ * The image is layered above a shimmer and the title card, so it shows as soon as it paints,
+ * including in server-rendered HTML before any JavaScript runs.
+ */
 export function Poster({
   game,
   className = "",
   clearOverlay = false,
+  quality = "thumb",
+  sizes = "200px",
+  priority = false,
 }: {
   game: Game;
   className?: string;
   /** Leave room for card overlay buttons above the placeholder title. */
   clearOverlay?: boolean;
+  /** "thumb" (default) for grids and lists; "full" only for the details popup. */
+  quality?: "thumb" | "full";
+  /** The width the cover is displayed at, for responsive image sizing. */
+  sizes?: string;
+  /** Load eagerly (first row of cards on screen). Everything else lazy-loads. */
+  priority?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { src, resolving } = useGameImage(game, ref);
-  const [loaded, setLoaded] = useState(false);
-  const [broken, setBroken] = useState(false);
+  const { src, resolving } = useGameImage(game, ref, quality);
 
-  // A different image URL starts the fade-in over.
-  useEffect(() => {
-    setLoaded(false);
-    setBroken(false);
-  }, [src]);
-
-  const showImage = Boolean(src) && !broken;
+  // Track state per URL, so a new URL starts clean without a reset effect.
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+  const [rawSrc, setRawSrc] = useState<string | null>(null);
+  const loaded = src !== null && loadedSrc === src;
+  const showImage = src !== null && brokenSrc !== src;
+  const useRaw = src !== null && rawSrc === src;
 
   // An image that neither loads nor errors would leave a grey shimmer forever: give up after 8s
   // and show the styled title card instead.
   useEffect(() => {
     if (!showImage || loaded) return;
-    const t = setTimeout(() => setBroken(true), 8000);
+    const t = setTimeout(() => setBrokenSrc(src), 8000);
     return () => clearTimeout(t);
   }, [showImage, loaded, src]);
 
+  // Server-rendered images may finish loading before React attaches onLoad; catch that here.
+  const claimIfComplete = useCallback(
+    (el: HTMLImageElement | null) => {
+      if (el && el.complete && el.naturalWidth > 0) setLoadedSrc(src);
+    },
+    [src],
+  );
+
   const failed = () => {
-    setBroken(true);
+    setBrokenSrc(src);
     forgetCachedImage(game.id); // don't keep serving a dead URL from the shared cover store
   };
   const h = game.hue ?? (Number(game.id) % 360 || 200);
@@ -78,30 +107,49 @@ export function Poster({
         {game.name}
       </span>
 
-      {showImage && (
-        // Plain <img> on purpose: no optimizer in the way, and onError falls back to the title card.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={src!}
-          alt={game.name}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
-          onLoad={() => setLoaded(true)}
-          onError={failed}
-        />
-      )}
-
-      {/* Shimmer skeleton while the cover is being looked up or downloaded */}
+      {/* Shimmer while the cover is being looked up or downloaded (under the image, so the image covers it as it paints) */}
       {(resolving || (showImage && !loaded)) && <div className="shimmer absolute inset-0" aria-hidden />}
+
+      {showImage &&
+        (useRaw ? (
+          // Fallback path: the optimizer couldn't serve this URL, so load it directly.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            ref={claimIfComplete}
+            src={src}
+            alt={game.name}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full object-cover"
+            onLoad={() => setLoadedSrc(src)}
+            onError={failed}
+          />
+        ) : (
+          <Image
+            ref={claimIfComplete}
+            src={src}
+            alt={game.name}
+            fill
+            sizes={sizes}
+            priority={priority}
+            className="object-cover"
+            onLoad={() => setLoadedSrc(src)}
+            onError={() => setRawSrc(src)}
+          />
+        ))}
     </div>
   );
 }
 
-export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist, onLog, onDetails }: Props) {
+export default function GameCard({
+  game,
+  entry,
+  onToggleOwned,
+  onToggleWishlist,
+  onLog,
+  onDetails,
+  priority = false,
+}: Props) {
   const btn =
     "inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs font-semibold transition active:scale-95";
 
@@ -116,7 +164,13 @@ export default function GameCard({ game, entry, onToggleOwned, onToggleWishlist,
           aria-label={`View details: ${game.name}`}
           className="absolute inset-0 block h-full w-full cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald"
         >
-          <Poster game={game} clearOverlay className="h-full w-full transition duration-300 group-hover:scale-105" />
+          <Poster
+            game={game}
+            clearOverlay
+            sizes={CARD_IMAGE_SIZES}
+            priority={priority}
+            className="h-full w-full transition duration-300 group-hover:scale-105"
+          />
         </button>
 
         {/* Wishlist: always-visible round button on the poster */}
