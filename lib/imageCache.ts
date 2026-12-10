@@ -12,7 +12,7 @@
  */
 
 import type { Game } from "./types";
-import { validImageUrl } from "./images";
+import { isFullSizeUrl, validImageUrl } from "./images";
 
 const STORAGE_KEY = "tabletopd_img_cache_v1";
 const MAX_ENTRIES = 1500;
@@ -41,7 +41,7 @@ function hydrate() {
     for (const [id, url] of Object.entries(JSON.parse(raw) as Record<string, unknown>)) {
       const key = keyOf(id);
       const clean = typeof url === "string" ? validImageUrl(url) : null;
-      if (key && clean) hits.set(key, clean);
+      if (key && clean && !isFullSizeUrl(clean)) hits.set(key, clean); // drop full-size URLs saved by older versions
     }
   } catch {
     /* storage unavailable or corrupt: start empty */
@@ -125,7 +125,8 @@ export function forgetCachedImage(id: Id): void {
 export function rememberCovers(games: Array<Pick<Game, "id" | "image" | "thumbnail">>): void {
   for (const g of games) {
     if (!g || getCachedImage(g.id)) continue;
-    const url = validImageUrl(g.thumbnail) ?? validImageUrl(g.image); // cards show thumbnails
+    const candidates = [validImageUrl(g.thumbnail), validImageUrl(g.image)];
+    const url = candidates.find((u): u is string => Boolean(u) && !isFullSizeUrl(u!)); // cards show thumbnails
     if (url) setCachedImage(g.id, url);
   }
 }

@@ -1,5 +1,5 @@
 import { createAdminClient, createAnonClient } from "./supabase/admin";
-import { validImageUrl } from "./images";
+import { isFullSizeUrl, validImageUrl } from "./images";
 import { getThings, type Thing } from "./bgg";
 
 const CACHE_TIMEOUT_MS = 4000;
@@ -40,7 +40,8 @@ export async function resolveImageIds(ids: string[]): Promise<ResolvedImages> {
         .abortSignal(AbortSignal.timeout(CACHE_TIMEOUT_MS));
       for (const row of data ?? []) {
         const url = validImageUrl(row.image_url);
-        if (url) images[String(row.bgg_id)] = url;
+        // Older rows hold full-size URLs; skip those so a thumbnail is fetched from BGG instead.
+        if (url && !isFullSizeUrl(url)) images[String(row.bgg_id)] = url;
       }
       remaining = unique.filter((id) => !images[id]);
     } catch {

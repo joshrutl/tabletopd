@@ -6,7 +6,7 @@ import { matchesFilter, NO_FILTER, type GameFilter } from "./filters";
 import { BGG, bggFetch, getThings, thingToGame, toArray } from "./bgg";
 import { imagesFromThings, saveImages } from "./bggImages";
 import { createAdminClient, createAnonClient } from "./supabase/admin";
-import { validImageUrl } from "./images";
+import { isFullSizeUrl, validImageUrl } from "./images";
 
 /**
  * The Discover feed, built on the server.
@@ -193,7 +193,7 @@ function localFeed(p: FeedParams, note?: string): SearchResponse {
 /** Fill covers missing from a result using the Supabase `game_images` table: one quick query. */
 async function withStoredCovers(result: SearchResponse): Promise<SearchResponse> {
   const missing = result.games.filter(
-    (g) => /^\d+$/.test(g.id) && !validImageUrl(g.thumbnail) && !validImageUrl(g.image),
+    (g) => /^\d+$/.test(g.id) && ![g.thumbnail, g.image].some((u) => validImageUrl(u) && !isFullSizeUrl(validImageUrl(u)!)),
   );
   if (missing.length === 0) return result;
   const sb = createAdminClient() ?? createAnonClient();
@@ -207,7 +207,7 @@ async function withStoredCovers(result: SearchResponse): Promise<SearchResponse>
     const covers = new Map<string, string>();
     for (const row of data ?? []) {
       const url = validImageUrl(row.image_url);
-      if (url) covers.set(String(row.bgg_id), url);
+      if (url && !isFullSizeUrl(url)) covers.set(String(row.bgg_id), url); // thumbnails only
     }
     if (covers.size === 0) return result;
     return { ...result, games: result.games.map((g) => (covers.has(g.id) ? { ...g, thumbnail: covers.get(g.id)! } : g)) };

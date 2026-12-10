@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import { Bookmark, Check, Clock, PenLine, Star, Users } from "lucide-react";
 import type { Game, ShelfEntry } from "@/lib/types";
 import { useGameImage } from "@/lib/useGameImage";
@@ -27,14 +26,11 @@ export function playerLabel(g: Game): string {
   return g.minPlayers === g.maxPlayers ? `${g.minPlayers}p` : `${g.minPlayers}–${g.maxPlayers}p`;
 }
 
-/** Grid-card cover widths by breakpoint (2 / 3 / 4 / 5 / 6 columns), so Next sizes images to fit. */
-export const CARD_IMAGE_SIZES = "(max-width: 640px) 46vw, (max-width: 768px) 30vw, (max-width: 1024px) 23vw, (max-width: 1280px) 18vw, 190px";
-
 /**
  * A game's cover, with its fallbacks:
- *  1. the optimized image (next/image) -- thumbnail by default, full size with quality="full"
- *  2. the plain image URL, if the optimizer can't serve it (blocked, over quota...)
- *  3. the styled title card, if the image can't load at all
+ *  1. the cover image: a plain <img> (no image optimizer, so no per-image quota) showing the BGG
+ *     thumbnail by default, or the full-size image with quality="full" (details popup only)
+ *  2. the styled title card, if the image can't load
  * The image is layered above a shimmer and the title card, so it shows as soon as it paints,
  * including in server-rendered HTML before any JavaScript runs.
  */
@@ -43,7 +39,6 @@ export function Poster({
   className = "",
   clearOverlay = false,
   quality = "thumb",
-  sizes = "200px",
   priority = false,
 }: {
   game: Game;
@@ -52,9 +47,7 @@ export function Poster({
   clearOverlay?: boolean;
   /** "thumb" (default) for grids and lists; "full" only for the details popup. */
   quality?: "thumb" | "full";
-  /** The width the cover is displayed at, for responsive image sizing. */
-  sizes?: string;
-  /** Load eagerly (first row of cards on screen). Everything else lazy-loads. */
+  /** Load eagerly at high priority (first row of cards on screen). Everything else lazy-loads. */
   priority?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -63,10 +56,8 @@ export function Poster({
   // Track state per URL, so a new URL starts clean without a reset effect.
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  const [rawSrc, setRawSrc] = useState<string | null>(null);
   const loaded = src !== null && loadedSrc === src;
   const showImage = src !== null && brokenSrc !== src;
-  const useRaw = src !== null && rawSrc === src;
 
   // An image that neither loads nor errors would leave a grey shimmer forever: give up after 8s
   // and show the styled title card instead.
@@ -110,33 +101,23 @@ export function Poster({
       {/* Shimmer while the cover is being looked up or downloaded (under the image, so the image covers it as it paints) */}
       {(resolving || (showImage && !loaded)) && <div className="shimmer absolute inset-0" aria-hidden />}
 
-      {showImage &&
-        (useRaw ? (
-          // Fallback path: the optimizer couldn't serve this URL, so load it directly.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            ref={claimIfComplete}
-            src={src}
-            alt={game.name}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-cover"
-            onLoad={() => setLoadedSrc(src)}
-            onError={failed}
-          />
-        ) : (
-          <Image
-            ref={claimIfComplete}
-            src={src}
-            alt={game.name}
-            fill
-            sizes={sizes}
-            priority={priority}
-            className="object-cover"
-            onLoad={() => setLoadedSrc(src)}
-            onError={() => setRawSrc(src)}
-          />
-        ))}
+      {showImage && (
+        // A plain <img> on purpose: covers are small BGG thumbnails, so the Next image optimizer
+        // (and its monthly source-image quota) isn't needed. onError falls back to the title card.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          ref={claimIfComplete}
+          src={src}
+          alt={game.name}
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover"
+          onLoad={() => setLoadedSrc(src)}
+          onError={failed}
+        />
+      )}
     </div>
   );
 }
@@ -167,7 +148,6 @@ export default function GameCard({
           <Poster
             game={game}
             clearOverlay
-            sizes={CARD_IMAGE_SIZES}
             priority={priority}
             className="h-full w-full transition duration-300 group-hover:scale-105"
           />

@@ -8,16 +8,6 @@ const nextConfig = {
     "/api/bgg/search": ["./data/boardgames_ranks.csv"],
     "/api/bgg/game": ["./data/boardgames_ranks.csv"], // rank and game types in the details popup
   },
-  // Covers come from BGG's image CDN and are rendered with next/image (falling back to a
-  // plain <img>, then the title card, if the optimizer can't serve one).
-  images: {
-    // Cover URLs are immutable, so let optimized copies live for 30 days instead of re-optimizing.
-    minimumCacheTTL: 60 * 60 * 24 * 30,
-    remotePatterns: [
-      { protocol: "https", hostname: "cf.geekdo-images.com" },
-      { protocol: "https", hostname: "**.geekdo-images.com" },
-    ],
-  },
 };
 
 export default nextConfig;

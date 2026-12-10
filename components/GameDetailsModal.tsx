@@ -131,7 +131,6 @@ export default function GameDetailsModal({ game, entry, onClose, onToggleOwned, 
             <Poster
               game={{ ...game, image: details?.image ?? game.image }}
               quality="full"
-              sizes="128px"
               priority
               className="h-40 w-28 flex-none rounded-lg border border-line"
             />
