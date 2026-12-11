@@ -6,6 +6,7 @@ import { loadProfile } from "@/lib/publicProfile";
 import { shareMetadata } from "@/lib/site";
 import { Poster } from "@/components/GameCard";
 import FollowSection from "@/components/FollowSection";
+import BackLink from "@/components/BackLink";
 import PublicProfileTabs from "@/components/PublicProfileTabs";
 
 export const dynamic = "force-dynamic";
@@ -101,12 +102,9 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <p className="hidden text-sm text-muted sm:block">Track, rate and share your own board games.</p>
-          <Link
-            href="/"
-            className="ml-auto rounded-full bg-emerald px-5 py-2 text-sm font-bold text-bg transition hover:brightness-110"
-          >
+          <BackLink className="ml-auto rounded-full bg-emerald px-5 py-2 text-sm font-bold text-bg transition hover:brightness-110">
             Back to Tabletopd
-          </Link>
+          </BackLink>
         </div>
       </div>
     </>

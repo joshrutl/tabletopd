@@ -13,7 +13,7 @@ interface Props {
   onClose: () => void;
   onToggleOwned: (g: Game) => void;
   onToggleWishlist: (g: Game) => void;
-  /** Opens Log & Rate (the popup closes first) */
+  /** Opens Log & Rate in this popup's place (the parent swaps the two, so Back still works) */
   onLog: (g: Game) => void;
 }
 
@@ -191,10 +191,7 @@ export default function GameDetailsModal({ game, entry, onClose, onToggleOwned, 
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  onLog(game);
-                }}
+                onClick={() => onLog(game)}
                 className={`${btn} border-line text-white/80 hover:border-emerald hover:text-emerald`}
               >
                 <PenLine size={15} /> Log/Rate

@@ -66,6 +66,8 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
 
+  const dqRef = useRef(dq);
+  dqRef.current = dq;
   const hide = dq.hideKnown && signedIn;
   const tasteIds = useMemo(() => lovedGames(shelf).map((e) => e.game.id).join(","), [shelf]);
   const knownCount = useMemo(() => Object.values(shelf).filter(isKnownGame).length, [shelf]);
@@ -87,7 +89,12 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
   // Read filters from the URL once on load, and again on back/forward.
   useEffect(() => {
     const read = () => {
-      setDq(parseQuery(new URLSearchParams(window.location.search)));
+      const parsed = parseQuery(new URLSearchParams(window.location.search));
+      const now = dqRef.current;
+      // Closing a game popup (Back) is also a popstate: if the filters in the URL are what is already
+      // on screen, leave everything alone (no reset to page 1, no refetch, scroll position kept).
+      if (parsed.view === now.view && queryToParams(parsed).toString() === queryToParams(now).toString()) return;
+      setDq(parsed);
       setLimit(PAGE);
     };
     read();
@@ -103,7 +110,11 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
     }
     const viewChanged = dq.view !== lastView.current;
     lastView.current = dq.view;
-    const qs = queryToParams(dq).toString().replace(/%2C/gi, ","); // keep ?tags=a,b readable
+    const params = queryToParams(dq);
+    // An open game popup (?game= / ?log=) and the current tab (?view=) live in the URL too; filter changes must not drop them.
+    const here = new URLSearchParams(window.location.search);
+    for (const k of ["game", "log", "view"]) if (here.get(k)) params.set(k, here.get(k)!);
+    const qs = params.toString().replace(/%2C/gi, ","); // keep ?tags=a,b readable
     if (qs === window.location.search.replace(/^\?/, "").replace(/%2C/gi, ",")) return;
     // Switching between Featured and All Games is a navigation (Back returns to the other tab);
     // tweaking filters or typing just rewrites the current entry.

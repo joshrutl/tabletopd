@@ -9,6 +9,7 @@ import { useDiscover } from "@/lib/useDiscover";
 import { useAuth } from "@/lib/useAuth";
 import { useLists } from "@/lib/useLists";
 import { useMigration } from "@/lib/useMigration";
+import { useGameOverlays } from "@/lib/useGameOverlays";
 import NavBar from "@/components/NavBar";
 import BottomNav, { type Tab } from "@/components/BottomNav";
 import DiscoverView from "@/components/DiscoverView";
@@ -64,10 +65,36 @@ export default function HomeClient({
   // half hidden under the sticky header. Each tab now remembers its own position and starts
   // at the top the first time.
   const scrollByTab = useRef<Partial<Record<Tab, number>>>({});
-  const switchTab = (next: Tab) => {
-    if (next === tab) return;
-    scrollByTab.current[tab] = window.scrollY;
+  const tabRef = useRef<Tab>("discover");
+  tabRef.current = tab;
+  const showTab = useCallback((next: Tab) => {
+    if (next === tabRef.current) return;
+    scrollByTab.current[tabRef.current] = window.scrollY;
+    tabRef.current = next;
     setTab(next);
+  }, []);
+
+  // The tab is part of the URL (?view=shelf / ?view=profile; Discover is the bare URL), and each
+  // switch is a history entry, so the phone's Back button walks back through the tabs you visited
+  // instead of leaving the app. Back/Forward (and a reload) restore the tab from the URL.
+  useEffect(() => {
+    const fromUrl = (): Tab => {
+      const v = new URLSearchParams(window.location.search).get("view");
+      return v === "shelf" || v === "profile" ? v : "discover";
+    };
+    showTab(fromUrl());
+    const onPop = () => showTab(fromUrl());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [showTab]);
+
+  const switchTab = (next: Tab) => {
+    if (next === tabRef.current) return;
+    const url = new URL(window.location.href);
+    if (next === "discover") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    window.history.pushState(window.history.state, "", url.pathname + url.search + url.hash);
+    showTab(next);
   };
   useEffect(() => {
     window.scrollTo({ top: scrollByTab.current[tab] ?? 0 });
@@ -79,15 +106,15 @@ export default function HomeClient({
     setOpenListId(id);
     switchTab("shelf");
   };
-  const [logging, setLogging] = useState<Game | null>(null);
-  const [details, setDetails] = useState<Game | null>(null);
+  // Details and Log & Rate popups live in the browser history (Back closes them; see useGameOverlays).
+  const { details, logging, openDetails, openLog, closeDetails, closeLog, swapToLog } = useGameOverlays();
   const [authOpen, setAuthOpen] = useState(false);
 
   const handlers = {
     onToggleOwned: (g: Game) => toggle(g, "owned"),
     onToggleWishlist: (g: Game) => toggle(g, "wishlist"),
-    onLog: setLogging,
-    onDetails: setDetails,
+    onLog: openLog,
+    onDetails: openDetails,
   };
 
   return (
@@ -135,8 +162,8 @@ export default function HomeClient({
         {tab === "profile" && (
           <ProfileView
             shelf={shelf}
-            onOpen={setLogging}
-            onDetails={setDetails}
+            onOpen={openLog}
+            onDetails={openDetails}
             auth={auth}
             top={top}
             onSignIn={() => setAuthOpen(true)}
@@ -164,10 +191,10 @@ export default function HomeClient({
         <GameDetailsModal
           game={details}
           entry={shelf[details.id]}
-          onClose={() => setDetails(null)}
+          onClose={closeDetails}
           onToggleOwned={handlers.onToggleOwned}
           onToggleWishlist={handlers.onToggleWishlist}
-          onLog={setLogging}
+          onLog={swapToLog}
         />
       )}
 
@@ -176,7 +203,7 @@ export default function HomeClient({
           game={logging}
           entry={shelf[logging.id]}
           onSave={save}
-          onClose={() => setLogging(null)}
+          onClose={closeLog}
           lists={listsState.lists}
           onAddToList={listsState.addToList}
         />
