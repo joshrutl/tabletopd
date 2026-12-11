@@ -28,11 +28,13 @@ export interface FeedParams {
   maxTime: number | null;
   /** How many games to return (24 per page; "Load more" asks for 48, 72...) */
   limit: number;
+  /** Games to leave out ("hide games I already own or played"); removed before the page is cut. */
+  exclude: string[];
 }
 
 export const FEED_RESULTS = 24;
 export const MAX_FEED_RESULTS = 96;
-export const DEFAULT_FEED: FeedParams = { q: "", sort: "popular", players: null, maxTime: null, limit: FEED_RESULTS };
+export const DEFAULT_FEED: FeedParams = { q: "", sort: "popular", players: null, maxTime: null, limit: FEED_RESULTS, exclude: [] };
 
 const FILTER_CANDIDATES = 120; // catalogue games considered when a filter is active (more for longer pages)
 const FILTER_ROUND = 40; // ...resolved against BGG this many at a time
@@ -119,6 +121,7 @@ async function pickAndEnrich(candidates: Game[], filter: GameFilter, filtering: 
 async function buildLiveFeed(p: FeedParams): Promise<SearchResponse> {
   const filter: GameFilter = { players: p.players, maxTime: p.maxTime };
   const filtering = p.players !== null || p.maxTime !== null;
+  const exclude = new Set(p.exclude);
   const csv = getCsvIndex();
   const catalogueSort: SortId = p.sort === "hot" ? "popular" : p.sort;
   const ctx: Ctx = { degraded: false };
@@ -128,13 +131,13 @@ async function buildLiveFeed(p: FeedParams): Promise<SearchResponse> {
     // "Hot on BGG": the one place BGG's Hotness list is used (explicit choice, no search text)
     const pool = await liveHot(filtering ? 50 : p.limit, ctx);
     result = {
-      games: pool.filter((g) => matchesFilter(g, filter)).slice(0, p.limit),
+      games: pool.filter((g) => matchesFilter(g, filter) && !exclude.has(g.id)).slice(0, p.limit),
       source: "bgg",
       sortApplied: false,
       hotAvailable: true,
     };
   } else {
-    const candidates = csv ? searchCsv(p.q, catalogueSort, filtering ? Math.max(FILTER_CANDIDATES, p.limit * 5) : p.limit, NO_FILTER) : [];
+    const candidates = csv ? searchCsv(p.q, catalogueSort, filtering ? Math.max(FILTER_CANDIDATES, p.limit * 5) : p.limit, NO_FILTER, exclude) : [];
     if (candidates.length > 0) {
       result = {
         games: await pickAndEnrich(candidates, filter, filtering, p.limit, ctx),
@@ -146,7 +149,7 @@ async function buildLiveFeed(p: FeedParams): Promise<SearchResponse> {
       // A name the catalogue doesn't know (or no catalogue at all): BGG's own search / hotness
       const pool = p.q ? await liveNameSearch(p.q, filtering ? 50 : 12, ctx) : await liveHot(filtering ? 50 : p.limit, ctx);
       result = {
-        games: pool.filter((g) => matchesFilter(g, filter)).slice(0, p.limit),
+        games: pool.filter((g) => matchesFilter(g, filter) && !exclude.has(g.id)).slice(0, p.limit),
         source: "bgg",
         sortApplied: false,
         hotAvailable: true,
@@ -172,7 +175,7 @@ function localFeed(p: FeedParams, note?: string): SearchResponse {
   const catalogueSort: SortId = p.sort === "hot" ? "popular" : p.sort;
   if (csv) {
     return {
-      games: searchCsv(p.q, catalogueSort, p.limit, filter),
+      games: searchCsv(p.q, catalogueSort, p.limit, filter, new Set(p.exclude)),
       source: "local",
       note: note ?? "Searching the local BGG rankings dataset.",
       sortApplied: true,
@@ -182,7 +185,7 @@ function localFeed(p: FeedParams, note?: string): SearchResponse {
     };
   }
   return {
-    games: searchMockGames(p.q).filter((g) => matchesFilter(g, filter)).slice(0, 12),
+    games: searchMockGames(p.q).filter((g) => matchesFilter(g, filter) && !p.exclude.includes(g.id)).slice(0, 12),
     source: "mock",
     note: note ?? "No BGG_API_TOKEN configured; showing sample games.",
     sortApplied: true,
@@ -232,7 +235,9 @@ export async function getFeed(p: FeedParams): Promise<SearchResponse> {
     result = localFeed(p);
   } else {
     try {
-      result = await cachedLiveFeed(p);
+      // The shared cache is for everyone's identical request; one person's exclusion list gets a direct build
+      // (BGG details are cached per game in-process, so repeats are quick).
+      result = await (p.exclude.length > 0 ? buildLiveFeed(p) : cachedLiveFeed(p));
     } catch (err) {
       if (err instanceof DegradedFeed) result = err.result;
       else {

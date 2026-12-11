@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const q = parseQuery(sp);
   const limit = Math.min(96, Math.max(12, Number(sp.get("limit")) || 24));
   const taste = ids(sp.get("taste"), 8);
-  const exclude = ids(sp.get("exclude"), 400);
+  const exclude = ids(sp.get("exclude"), 500);
 
   const result = await runIndexQuery({
     q: q.q,

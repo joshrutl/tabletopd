@@ -125,7 +125,7 @@ function applyFilters(qb: QB, p: Pick<IndexParams, "q" | "players" | "weight" | 
     } else if (mechanics) qb = qb.overlaps("mechanics", pgArray(mechanics));
     else if (categories) qb = qb.overlaps("categories", pgArray(categories));
   }
-  const exclude = p.exclude.filter((id) => /^\d+$/.test(id)).slice(0, 400);
+  const exclude = p.exclude.filter((id) => /^\d+$/.test(id)).slice(0, 500);
   if (exclude.length > 0) qb = qb.not("bgg_id", "in", `(${exclude.join(",")})`);
   return qb;
 }

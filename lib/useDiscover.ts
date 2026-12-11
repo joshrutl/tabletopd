@@ -25,7 +25,7 @@ export function lovedGames(shelf: Shelf, max = 6): ShelfEntry[] {
   return entries.filter((e) => e.owned).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, Math.min(max, 4));
 }
 
-function requestKey(dq: DiscoverQuery, limit: number, hide: boolean, taste: string): string {
+function requestKey(dq: DiscoverQuery, limit: number, hide: boolean, taste: string, known = 0): string {
   const mode = needsIndex(dq) ? "index" : "feed";
   return [
     mode,
@@ -35,7 +35,7 @@ function requestKey(dq: DiscoverQuery, limit: number, hide: boolean, taste: stri
     dq.weight ?? "",
     dq.time ?? "",
     dq.tags.join(","),
-    hide ? 1 : 0,
+    hide ? `1:${known}` : 0, // with "hide" on, owning or rating another game refills the page
     limit,
     dq.sort === "match" ? taste : "",
   ].join("|");
@@ -68,6 +68,7 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
 
   const hide = dq.hideKnown && signedIn;
   const tasteIds = useMemo(() => lovedGames(shelf).map((e) => e.game.id).join(","), [shelf]);
+  const knownCount = useMemo(() => Object.values(shelf).filter(isKnownGame).length, [shelf]);
   const latest = useRef({ shelf, tasteIds });
   latest.current = { shelf, tasteIds };
 
@@ -117,7 +118,7 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
       setLoading(false);
       return;
     }
-    const key = requestKey(dq, limit, hide, tasteIds);
+    const key = requestKey(dq, limit, hide, tasteIds, knownCount);
     const isUpgrade = shownKey.current === key && upgradePending.current;
     if (shownKey.current === key && !isUpgrade) {
       setLoading(false); // back to what's already on screen
@@ -142,12 +143,17 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
           if (dq.weight) params.set("weight", dq.weight);
           if (dq.time) params.set("time", dq.time);
           if (dq.tags.length) params.set("tags", dq.tags.join(","));
-          const { shelf: s, tasteIds: taste } = latest.current;
-          if (dq.sort === "match" && taste) params.set("taste", taste);
-          if (hide) {
-            const known = Object.values(s).filter(isKnownGame).map((e) => e.game.id).filter((id) => /^\d+$/.test(id));
-            if (known.length) params.set("exclude", known.slice(0, 400).join(","));
-          }
+          if (dq.sort === "match" && latest.current.tasteIds) params.set("taste", latest.current.tasteIds);
+        }
+        if (hide) {
+          // Left out on the server, before the page is cut, so every page comes back full (24, 48...).
+          // The same list is sent on every "Load more", so the pages line up without gaps or repeats.
+          const known = Object.values(latest.current.shelf)
+            .filter(isKnownGame)
+            .map((e) => e.game.id)
+            .filter((id) => /^\d+$/.test(id))
+            .sort((a, b) => Number(a) - Number(b));
+          if (known.length) params.set("exclude", known.slice(0, 500).join(","));
         }
         try {
           const res = await fetch(`${useIndex ? "/api/discover" : "/api/bgg/search"}?${params}`, {
@@ -180,7 +186,7 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
       clearTimeout(t);
       controller.abort();
     };
-  }, [dq, limit, hide, tasteIds]);
+  }, [dq, limit, hide, tasteIds, knownCount]);
 
 
   /** Change some filters at once; the page of results starts over. */

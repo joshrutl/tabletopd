@@ -192,8 +192,10 @@ export function searchCsv(
   sort: SortId,
   limit: number,
   filter: GameFilter = NO_FILTER,
+  /** Games to leave out. Applied BEFORE the page is cut, so a page is always full. */
+  exclude?: ReadonlySet<string>,
 ): Game[] {
-  const idx = (getCsvIndex() ?? []).filter((i) => matchesFilter(i.game, filter));
+  const idx = (getCsvIndex() ?? []).filter((i) => matchesFilter(i.game, filter) && !exclude?.has(i.game.id));
   const q = query.trim().toLowerCase();
   const cmp = comparator(sort);
 

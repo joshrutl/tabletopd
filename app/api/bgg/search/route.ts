@@ -23,6 +23,10 @@ export async function GET(req: NextRequest) {
     sort: SORTS.includes(sortParam as SortId) ? (sortParam as SortId) : "popular",
     players: intParam(req, "players", 1, 20),
     maxTime: intParam(req, "maxTime", 1, 1000),
+    exclude: (req.nextUrl.searchParams.get("exclude") ?? "")
+      .split(",")
+      .filter((x) => /^\d{1,9}$/.test(x))
+      .slice(0, 500),
     limit: Math.min(MAX_FEED_RESULTS, Math.max(FEED_RESULTS, intParam(req, "limit", 1, 1000) ?? FEED_RESULTS)),
   });
   return NextResponse.json(feed);
