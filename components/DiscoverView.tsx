@@ -18,7 +18,7 @@ interface Props extends CardHandlers {
 }
 
 /** The index is still filling up: tell people why a filtered view can look short. */
-const THIN_INDEX = 1500;
+const THIN_INDEX = 3000;
 
 function Tabs({ d }: { d: Discover }) {
   const tab = (id: "featured" | "all", label: string) => (

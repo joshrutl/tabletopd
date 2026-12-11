@@ -43,40 +43,46 @@ export const TIME_BANDS: Band[] = [
 export interface Tag {
   id: string;
   label: string;
-  /** Which game_meta column the BGG names live in. */
-  column: "mechanics" | "categories";
-  /** Any of these BGG names counts as a match (BGG renames things now and then). */
-  values: string[];
+  /**
+   * BGG names that count as this chip. A game matches when it carries ANY of them (OR); picking
+   * several chips narrows the results (AND). BGG lists some ideas as a mechanic on one game and a
+   * category on another, so a chip can look in both columns.
+   */
+  mechanics?: string[];
+  categories?: string[];
 }
 
 export const TAGS: Tag[] = [
-  { id: "tile-placement", label: "Tile Placement", column: "mechanics", values: ["Tile Placement"] },
-  // BGG has no "Engine Building" tag any more (checked against 1,500 games), so this chip would be empty.
-  { id: "economic", label: "Economic", column: "categories", values: ["Economic"] },
+  { id: "tile-placement", label: "Tile Placement", mechanics: ["Tile Placement", "Pattern Building"] },
   {
-    id: "card-drafting",
-    label: "Card Drafting",
-    column: "mechanics",
-    values: ["Open Drafting", "Closed Drafting", "Card Drafting", "Drafting"],
+    id: "engine-building",
+    label: "Engine Building",
+    mechanics: ["Tableau Building", "Income", "Engine Building", "Resource to Move"],
   },
-  { id: "co-op", label: "Co-op", column: "mechanics", values: ["Cooperative Game"] },
-  { id: "push-your-luck", label: "Push Your Luck", column: "mechanics", values: ["Push Your Luck"] },
+  { id: "economic", label: "Economic", categories: ["Economic"] },
+  { id: "card-drafting", label: "Card Drafting", mechanics: ["Open Drafting", "Closed Drafting", "Card Drafting"] },
+  { id: "co-op", label: "Co-op", mechanics: ["Cooperative Game", "Team-Based Game"] },
+  { id: "push-your-luck", label: "Push Your Luck", mechanics: ["Push Your Luck", "Betting and Bluffing"] },
   {
     id: "worker-placement",
     label: "Worker Placement",
-    column: "mechanics",
-    values: ["Worker Placement", "Worker Placement, Different Worker Types", "Worker Placement with Dice Workers"],
+    mechanics: ["Worker Placement", "Worker Placement, Different Worker Types", "Worker Placement with Dice Workers"],
   },
-  { id: "deck-building", label: "Deck Building", column: "mechanics", values: ["Deck, Bag, and Pool Building", "Deck Construction"] },
-  { id: "set-collection", label: "Set Collection", column: "mechanics", values: ["Set Collection"] },
-  { id: "dice-rolling", label: "Dice Rolling", column: "mechanics", values: ["Dice Rolling"] },
-  { id: "area-control", label: "Area Control", column: "mechanics", values: ["Area Majority / Influence"] },
-  { id: "hand-management", label: "Hand Management", column: "mechanics", values: ["Hand Management"] },
-  { id: "bluffing", label: "Bluffing", column: "categories", values: ["Bluffing"] },
-  { id: "party", label: "Party Game", column: "categories", values: ["Party Game"] },
-  { id: "abstract", label: "Abstract", column: "categories", values: ["Abstract Strategy"] },
-  { id: "animals", label: "Animals", column: "categories", values: ["Animals"] },
-  { id: "fantasy", label: "Fantasy", column: "categories", values: ["Fantasy"] },
+  { id: "deck-building", label: "Deck Building", mechanics: ["Deck, Bag, and Pool Building", "Deck Construction"] },
+  { id: "set-collection", label: "Set Collection", mechanics: ["Set Collection"] },
+  { id: "dice-rolling", label: "Dice Rolling", mechanics: ["Dice Rolling"] },
+  { id: "area-control", label: "Area Control", mechanics: ["Area Majority / Influence", "Area Movement"] },
+  { id: "hand-management", label: "Hand Management", mechanics: ["Hand Management"] },
+  {
+    id: "bluffing",
+    label: "Bluffing",
+    categories: ["Bluffing", "Deduction"],
+    mechanics: ["Deduction", "Hidden Roles"],
+  },
+  { id: "party", label: "Party Game", categories: ["Party Game"] },
+  { id: "abstract", label: "Abstract", categories: ["Abstract Strategy"] },
+  { id: "animals", label: "Animals", categories: ["Animals"] },
+  { id: "fantasy", label: "Fantasy", categories: ["Fantasy"] },
 ];
 
 export const SORT_CHOICES: { id: DiscoverSort; label: string }[] = [

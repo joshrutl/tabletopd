@@ -178,6 +178,9 @@ function Row({ row, shelf, handlers }: { row: ShelfRow; shelf: Shelf; handlers: 
   );
 }
 
+const ROW_SIZE = 14;
+const MIN_ROW = 4;
+
 function RowSkeleton() {
   return (
     <div className="mb-8" aria-hidden>
@@ -203,8 +206,26 @@ export default function DiscoverShelves({
   const loved = useBecauseYouLoved(shelf);
   const friends = usePopularWithFriends(userId, shelf);
 
-  // Personal rows first, then the trending row, then the moods.
-  const rows = [loved, friends, ...curated.rows].filter((r): r is ShelfRow => r !== null);
+  // Personal rows first, then the trending row, then the moods. Games you already own, rated or
+  // played are left out, and a game only appears in the first row that has it.
+  const rows = useMemo(() => {
+    const seen = new Set<string>(); // ids and (lower-cased) titles: two BGG entries can share a title
+    const out: ShelfRow[] = [];
+    for (const row of [loved, friends, ...curated.rows]) {
+      if (!row) continue;
+      const games = row.games
+        .filter((g) => !seen.has(g.id) && !seen.has(g.name.toLowerCase()) && !isKnownGame(shelf[g.id]))
+        .filter((g, i, list) => list.findIndex((x) => x.name.toLowerCase() === g.name.toLowerCase()) === i)
+        .slice(0, ROW_SIZE);
+      if (games.length < MIN_ROW) continue; // too thin to be a row; its games stay available to later rows
+      games.forEach((g) => {
+        seen.add(g.id);
+        seen.add(g.name.toLowerCase());
+      });
+      out.push({ ...row, games });
+    }
+    return out;
+  }, [loved, friends, curated.rows, shelf]);
   return (
     <div>
       {rows.length === 0 && !curated.loaded && (

@@ -56,13 +56,34 @@ export function Poster({
   const loaded = src !== null && loadedSrc === src;
   const showImage = src !== null && brokenSrc !== src;
 
-  // An image that neither loads nor errors would leave a grey shimmer forever: give up after 8s
-  // and show the styled title card instead.
+  // Lazy images don't download until they are near the screen, so "still not loaded" only means
+  // something once the card is near it. (Cards in a sideways-scrolling shelf, or far down a long
+  // grid, used to hit the timeout below before they ever had a chance to load.)
+  const [near, setNear] = useState(priority);
   useEffect(() => {
-    if (!showImage || loaded) return;
+    if (near) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return setNear(true);
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setNear(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "300px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+
+  // An image that neither loads nor errors would leave a grey shimmer forever: give up after 8s
+  // of trying (counted from when it came near the screen) and show the styled title card instead.
+  useEffect(() => {
+    if (!showImage || loaded || !near) return;
     const t = setTimeout(() => setBrokenSrc(src), 8000);
     return () => clearTimeout(t);
-  }, [showImage, loaded, src]);
+  }, [showImage, loaded, src, near]);
 
   // Server-rendered images may finish loading before React attaches onLoad; catch that here.
   const claimIfComplete = useCallback(

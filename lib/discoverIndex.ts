@@ -3,6 +3,8 @@ import type { Game } from "./types";
 import { createAdminClient, createAnonClient } from "./supabase/admin";
 import { getMetas } from "./bgg";
 import { attachCovers } from "./discoverFeed";
+import { resolveImageIds, saveImages } from "./bggImages";
+import { validImageUrl } from "./images";
 import { TAGS, TIME_BANDS, WEIGHT_BANDS, bandById, type DiscoverSort } from "./discoverQuery";
 
 /**
@@ -115,7 +117,13 @@ function applyFilters(qb: QB, p: Pick<IndexParams, "q" | "players" | "weight" | 
   }
   for (const id of p.tags) {
     const tag = TAGS.find((x) => x.id === id);
-    if (tag) qb = qb.overlaps(tag.column, pgArray(tag.values));
+    if (!tag) continue;
+    const { mechanics, categories } = tag;
+    if (mechanics && categories) {
+      // Either column may carry it: one OR filter (none of these names contain a comma).
+      qb = qb.or(`mechanics.ov.${pgArray(mechanics)},categories.ov.${pgArray(categories)}`);
+    } else if (mechanics) qb = qb.overlaps("mechanics", pgArray(mechanics));
+    else if (categories) qb = qb.overlaps("categories", pgArray(categories));
   }
   const exclude = p.exclude.filter((id) => /^\d+$/.test(id)).slice(0, 400);
   if (exclude.length > 0) qb = qb.not("bgg_id", "in", `(${exclude.join(",")})`);
@@ -307,6 +315,33 @@ export async function runIndexQuery(p: IndexParams): Promise<IndexResult> {
   }
 }
 
+/**
+ * Covers for shelf games: the Supabase `game_images` cache first (the same source the profile pages
+ * and the grid use), then BGG's /thing endpoint for whatever is still missing, in batches. New
+ * covers are saved back to the cache. Slow or failed lookups just leave a card without a cover,
+ * and the browser then looks it up the same way All Games does.
+ */
+async function withCovers(games: Game[], budgetMs: number): Promise<Game[]> {
+  const cached = await attachCovers(games);
+  const missing = cached.filter((g) => !validImageUrl(g.thumbnail) && !validImageUrl(g.image)).map((g) => g.id);
+  // `next build` must not depend on BGG being reachable; the page refreshes itself after deploy.
+  if (missing.length === 0 || !process.env.BGG_API_TOKEN || process.env.NEXT_PHASE === "phase-production-build") return cached;
+  try {
+    const found = await Promise.race([
+      resolveImageIds(missing),
+      new Promise<null>((r) => setTimeout(() => r(null), budgetMs)),
+    ]);
+    if (!found) return cached;
+    if (Object.keys(found.fresh).length > 0) await saveImages(found.fresh);
+    return cached.map((g) => {
+      const url = validImageUrl(found.images[g.id]);
+      return url && !validImageUrl(g.thumbnail) ? { ...g, thumbnail: url } : g;
+    });
+  } catch {
+    return cached;
+  }
+}
+
 /* --------------------------------- shelves --------------------------------- */
 
 export interface ShelfRow {
@@ -316,7 +351,9 @@ export interface ShelfRow {
   games: Game[];
 }
 
-const SHELF_SIZE = 14;
+// A few more than a row shows: games you already own are dropped in the browser, and so are
+// games that appeared in a higher row.
+const SHELF_SIZE = 24;
 const MIN_SHELF = 4;
 
 /** Shelves that are the same for everybody. Cached for 30 minutes (and only when there is something to show). */
@@ -372,7 +409,7 @@ async function buildCurated(): Promise<{ shelves: ShelfRow[]; indexed: number }>
 
   const shelves: ShelfRow[] = [];
   const all = await Promise.all(defs.map((d) => d.rows));
-  const covered = await attachCovers(all.flat().map(metaToGame));
+  const covered = await withCovers(all.flat().map(metaToGame), 15_000);
   const byId = new Map(covered.map((g) => [g.id, g]));
   defs.forEach((d, i) => {
     const games = all[i].map((r) => byId.get(String(r.bgg_id)) ?? metaToGame(r));
@@ -387,7 +424,7 @@ const cachedCurated = unstable_cache(
     if (r.shelves.length === 0) throw new NotCacheable();
     return r;
   },
-  ["discover-curated-v2"],
+  ["discover-curated-v3"],
   { revalidate: 1800 },
 );
 export async function curatedShelves(): Promise<{ shelves: ShelfRow[]; indexed: number }> {
@@ -427,7 +464,7 @@ export async function similarTo(id: string, exclude: string[]): Promise<{ title:
     .slice(0, SHELF_SIZE)
     .map((x) => x.r);
   if (ranked.length < MIN_SHELF) return null;
-  return { title: src.name, games: await attachCovers(ranked.map(metaToGame)) };
+  return { title: src.name, games: await withCovers(ranked.map(metaToGame), 6000) };
 }
 
 const sel = (sb: NonNullable<ReturnType<typeof client>>): QB => sb.from("game_meta").select(COLS);
