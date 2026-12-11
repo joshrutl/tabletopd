@@ -23,11 +23,11 @@ const FETCH_TIMEOUT_MS = 6000;
 const MAX_BYTES = 4_000_000;
 const LOOKUP_TIMEOUT_MS = 4000;
 
-async function fetchAsDataUri(url: string): Promise<string | null> {
+async function fetchAsDataUri(url: string, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_BYTES): Promise<string | null> {
   const short = url.slice(0, 90);
   try {
     const res = await fetch(url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: { "User-Agent": UA, Accept: "image/jpeg,image/png;q=0.9,*/*;q=0.5" },
     });
     if (!res.ok) {
@@ -40,17 +40,26 @@ async function fetchAsDataUri(url: string): Promise<string | null> {
       return null;
     }
     const declared = Number(res.headers.get("content-length") ?? 0);
-    if (declared > MAX_BYTES) {
-      console.warn(`[og] cover is ${declared} bytes, over the ${MAX_BYTES} cap: ${short}`);
+    if (declared > maxBytes) {
+      console.warn(`[og] cover is ${declared} bytes, over the ${maxBytes} cap: ${short}`);
       return null;
     }
     const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length === 0 || bytes.length > MAX_BYTES) return null;
+    if (bytes.length === 0 || bytes.length > maxBytes) return null;
     return `data:${type};base64,${bytes.toString("base64")}`;
   } catch (e) {
     console.warn(`[og] cover fetch failed (${e instanceof Error ? e.message : e}): ${short}`);
     return null;
   }
+}
+
+/**
+ * A profile picture (already a small 256x256 JPEG) as a data URI, or null. Short timeout and a small
+ * size cap: a missing or slow avatar must never hold up or break the preview card.
+ */
+export async function loadAvatar(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  return fetchAsDataUri(url, 3000, 400_000);
 }
 
 async function firstThatLoads(urls: string[]): Promise<string | null> {

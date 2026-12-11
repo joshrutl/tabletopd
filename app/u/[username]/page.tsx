@@ -7,6 +7,7 @@ import { shareMetadata } from "@/lib/site";
 import { Poster } from "@/components/GameCard";
 import FollowSection from "@/components/FollowSection";
 import BackLink from "@/components/BackLink";
+import UserAvatar from "@/components/UserAvatar";
 import PublicProfileTabs from "@/components/PublicProfileTabs";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,10 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
           Tabletopd
         </Link>
 
-        <h1 className="text-2xl font-bold text-white">@{profile.username}</h1>
+        <div className="flex items-center gap-4">
+          <UserAvatar url={profile.avatarUrl} name={profile.username} size={80} />
+          <h1 className="min-w-0 break-words text-2xl font-bold text-white">@{profile.username}</h1>
+        </div>
         {profile.bio && <p className="mt-1.5 max-w-prose text-sm text-white/75">{profile.bio}</p>}
         <div className="mt-4">
           <FollowSection profileId={profile.id} followers={followers} following={following} />

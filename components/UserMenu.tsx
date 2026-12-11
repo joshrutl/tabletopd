@@ -2,14 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LogOut } from "lucide-react";
+import UserAvatar from "./UserAvatar";
 
 interface Props {
   username: string | null;
+  avatarUrl?: string | null;
   email: string | null;
   onSignOut: () => void;
 }
 
-export default function UserMenu({ username, email, onSignOut }: Props) {
+export default function UserMenu({ username, avatarUrl, email, onSignOut }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const name = username ?? email?.split("@")[0] ?? "me";
@@ -36,9 +38,7 @@ export default function UserMenu({ username, email, onSignOut }: Props) {
         aria-expanded={open}
         className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-1 text-sm font-medium text-white transition hover:border-emerald sm:pr-3"
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald text-sm font-bold uppercase text-bg">
-          {name[0]}
-        </span>
+        <UserAvatar url={avatarUrl} name={name} size={28} />
         <span className="hidden max-w-[110px] truncate sm:inline">{name}</span>
       </button>
 

@@ -16,6 +16,7 @@ import {
 } from "@/lib/follows";
 import { Poster } from "./GameCard";
 import StarRating from "./StarRating";
+import UserAvatar from "./UserAvatar";
 
 interface Props {
   userId: string;
@@ -115,9 +116,7 @@ export default function FriendsView({ userId, onLog }: Props) {
   const PersonRow = ({ person }: { person: PersonRef }) => (
     <li className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-3">
       <Link href={`/u/${person.username}`} className="flex min-w-0 items-center gap-3">
-        <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-emerald text-sm font-bold uppercase text-bg">
-          {person.username[0]}
-        </span>
+        <UserAvatar url={person.avatarUrl} name={person.username} size={36} />
         <span className="truncate font-semibold text-white hover:underline">@{person.username}</span>
       </Link>
       <FollowBtn person={person} />
@@ -215,11 +214,16 @@ export default function FriendsView({ userId, onLog }: Props) {
                   <Poster game={a.game} className="h-24 w-16 rounded transition hover:opacity-90" />
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-white/80">
-                    <Link href={`/u/${a.username}`} className="font-semibold text-white hover:underline">
-                      @{a.username}
-                    </Link>{" "}
-                    {a.verb}
+                  <p className="flex items-center gap-2 text-sm text-white/80">
+                    <Link href={`/u/${a.username}`} className="flex-none">
+                      <UserAvatar url={a.avatarUrl} name={a.username} size={24} />
+                    </Link>
+                    <span className="min-w-0 truncate">
+                      <Link href={`/u/${a.username}`} className="font-semibold text-white hover:underline">
+                        @{a.username}
+                      </Link>{" "}
+                      {a.verb}
+                    </span>
                   </p>
                   <button onClick={() => onLog(a.game)} className="block max-w-full truncate text-left font-semibold text-white hover:text-emerald">
                     {a.game.name}

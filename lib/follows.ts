@@ -1,16 +1,19 @@
 import type { Game } from "./types";
 import { createClient } from "./supabase/client";
 import { cleanGame } from "./text";
+import { fetchAvatars } from "./avatar";
 
 /** A user as shown in follow lists and search results. */
 export interface PersonRef {
   id: string;
   username: string;
+  avatarUrl?: string | null;
 }
 
 export interface ActivityItem {
   userId: string;
   username: string;
+  avatarUrl?: string | null;
   game: Game;
   verb: string;
   rating: number;
@@ -30,7 +33,14 @@ async function profilesByIds(ids: string[]): Promise<PersonRef[]> {
   const byId = new Map<string, PersonRef>();
   for (const p of data ?? []) if (p.username) byId.set(p.id, { id: p.id, username: p.username });
   // Keep the order of `ids` (newest follow first).
-  return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+  return withAvatars(ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])));
+}
+
+/** Adds profile pictures to a list of people (a separate query, so lists still load without the column). */
+async function withAvatars(people: PersonRef[]): Promise<PersonRef[]> {
+  if (people.length === 0) return people;
+  const avatars = await fetchAvatars(people.map((p) => p.id));
+  return people.map((p) => ({ ...p, avatarUrl: avatars.get(p.id) ?? null }));
 }
 
 /** People `me` follows, newest first. */
@@ -99,7 +109,9 @@ export async function searchUsers(query: string, me: string): Promise<PersonRef[
     .not("username", "is", null)
     .order("username", { ascending: true })
     .limit(10);
-  return (data ?? []).flatMap((p) => (p.username ? [{ id: p.id as string, username: p.username as string }] : []));
+  return withAvatars(
+    (data ?? []).flatMap((p) => (p.username ? [{ id: p.id as string, username: p.username as string }] : [])),
+  );
 }
 
 /** Latest shelf/rating/review activity from the people you follow, newest first. */
@@ -107,6 +119,7 @@ export async function fetchActivity(following: PersonRef[]): Promise<ActivityIte
   const sb = createClient();
   if (!sb || following.length === 0) return [];
   const names = new Map(following.map((p) => [p.id, p.username]));
+  const avatarOf = new Map(following.map((p) => [p.id, p.avatarUrl ?? null]));
   const { data } = await sb
     .from("user_games")
     .select("user_id, game_data, owned, wishlist, rating, review_text, played_date, updated_at")
@@ -134,6 +147,7 @@ export async function fetchActivity(following: PersonRef[]): Promise<ActivityIte
       {
         userId: r.user_id as string,
         username,
+        avatarUrl: avatarOf.get(r.user_id as string) ?? null,
         game: cleanGame(r.game_data as Game),
         verb,
         rating,

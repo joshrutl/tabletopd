@@ -60,6 +60,7 @@ export default function NavBar({ query, onQuery, showSearch, auth, onSignIn }: P
             ) : auth.userId ? (
               <UserMenu
                 username={auth.profile?.username ?? null}
+                avatarUrl={auth.profile?.avatarUrl ?? null}
                 email={auth.email}
                 onSignOut={auth.signOut}
               />

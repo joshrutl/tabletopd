@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Image as ImageIcon, Share2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Camera, Image as ImageIcon, Loader2, Share2 } from "lucide-react";
+import UserAvatar from "./UserAvatar";
 import { shelfStats } from "@/lib/stats";
 import ShareStoryModal, { type StoryCardSpec } from "./ShareStoryModal";
 import type { Game, GameList, Shelf } from "@/lib/types";
@@ -42,6 +43,9 @@ function AccountCard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const flash = (message: string) => {
     setToast(message);
@@ -95,6 +99,28 @@ function AccountCard({
   }
 
   const bio = auth.profile?.bio ?? "";
+  const displayName = auth.profile?.username ?? auth.email?.split("@")[0] ?? "me";
+  const avatarUrl = auth.profile?.avatarUrl ?? null;
+
+  const onPickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // so picking the same file again still fires
+    if (!file) return;
+    setPhotoBusy(true);
+    setPhotoError(null);
+    const err = await auth.changeAvatar(file);
+    setPhotoBusy(false);
+    if (err) setPhotoError(err);
+    else flash("Photo updated!");
+  };
+  const onRemovePhoto = async () => {
+    setPhotoBusy(true);
+    setPhotoError(null);
+    const err = await auth.removeAvatar();
+    setPhotoBusy(false);
+    if (err) setPhotoError(err);
+    else flash("Photo removed");
+  };
   const save = async () => {
     setSaving(true);
     setError(null);
@@ -107,7 +133,40 @@ function AccountCard({
   return (
     <div className="mb-6 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-lg font-bold text-white">@{auth.profile?.username ?? auth.email?.split("@")[0]}</p>
+        <div className="flex min-w-0 items-center gap-3">
+          {/* Tap the picture to choose a photo (or take one, on a phone) */}
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={photoBusy}
+            aria-label={avatarUrl ? "Change profile photo" : "Add a profile photo"}
+            className="group relative flex-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald"
+          >
+            <UserAvatar url={avatarUrl} name={displayName} size={64} />
+            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+              {photoBusy ? <Loader2 size={20} className="animate-spin" /> : <Camera size={20} />}
+            </span>
+            {photoBusy && (
+              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 text-white sm:group-hover:hidden">
+                <Loader2 size={20} className="animate-spin" />
+              </span>
+            )}
+          </button>
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/*" onChange={onPickPhoto} className="hidden" />
+          <div className="min-w-0">
+            <p className="truncate text-lg font-bold text-white">@{displayName}</p>
+            <p className="flex gap-3 text-xs font-semibold">
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={photoBusy} className="text-emerald hover:underline disabled:opacity-60">
+                {avatarUrl ? "Change photo" : "Add photo"}
+              </button>
+              {avatarUrl && (
+                <button type="button" onClick={onRemovePhoto} disabled={photoBusy} className="text-muted hover:text-red-300 disabled:opacity-60">
+                  Remove photo
+                </button>
+              )}
+            </p>
+          </div>
+        </div>
         {auth.profile?.username && (
           <div className="flex flex-wrap gap-2">
             <button
@@ -125,6 +184,7 @@ function AccountCard({
           </div>
         )}
       </div>
+      {photoError && <p className="mt-2 text-xs text-red-300">{photoError}</p>}
       {toast && (
         <div
           role="status"

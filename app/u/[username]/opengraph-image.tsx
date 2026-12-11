@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import OpenGraphImage from "../../opengraph-image";
 import { loadProfile } from "@/lib/publicProfile";
-import { loadCovers } from "@/lib/ogCovers";
+import { loadAvatar, loadCovers } from "@/lib/ogCovers";
 import { fauxBold, OG_SIZE } from "@/lib/og";
 import { getSiteUrl } from "@/lib/site";
 import type { Game } from "@/lib/types";
@@ -145,12 +145,18 @@ export default async function ProfileImage({ params }: { params: Promise<{ usern
   const bio = profile.bio.trim();
   const picks = pickFour(data);
   // Download covers only for real picks; placeholders (null) need none.
-  const loaded = await loadCovers(picks.flatMap((p) => (p ? [p.game] : [])));
+  const [loaded, avatar] = await Promise.all([
+    loadCovers(picks.flatMap((p) => (p ? [p.game] : []))),
+    loadAvatar(profile.avatarUrl), // null when there is no photo or it can't be fetched in time
+  ]);
   let next = 0;
   const covers = picks.map((p) => (p ? loaded[next++] : null));
 
   const handle = `@${profile.username}`;
-  const handleSize = handle.length <= 10 ? 92 : handle.length <= 13 ? 76 : handle.length <= 17 ? 60 : 48;
+  // With a photo beside it the handle gets less room, so it starts smaller.
+  const handleSize = avatar
+    ? handle.length <= 8 ? 76 : handle.length <= 11 ? 62 : handle.length <= 14 ? 50 : handle.length <= 18 ? 40 : 34
+    : handle.length <= 10 ? 92 : handle.length <= 13 ? 76 : handle.length <= 17 ? 60 : 48;
   const shortBio = bio.length > 100 ? `${bio.slice(0, 97).trimEnd()}…` : bio;
   const host = getSiteUrl().host;
 
@@ -206,16 +212,34 @@ export default async function ProfileImage({ params }: { params: Promise<{ usern
           </div>
 
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div
-              style={{
-                display: "flex",
-                fontSize: handleSize,
-                color: "#FFFFFF",
-                letterSpacing: -1,
-                textShadow: fauxBold("#FFFFFF", handleSize > 70 ? 2 : 1.4),
-              }}
-            >
-              {handle}
+            <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
+              {avatar ? (
+                <div
+                  style={{
+                    display: "flex",
+                    width: 96,
+                    height: 96,
+                    borderRadius: 48,
+                    overflow: "hidden",
+                    border: `3px solid ${EMERALD}`,
+                    flexShrink: 0,
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={avatar} alt="" width={90} height={90} style={{ width: 90, height: 90, objectFit: "cover" }} />
+                </div>
+              ) : null}
+              <div
+                style={{
+                  display: "flex",
+                  fontSize: handleSize,
+                  color: "#FFFFFF",
+                  letterSpacing: -1,
+                  textShadow: fauxBold("#FFFFFF", handleSize > 70 ? 2 : 1.4),
+                }}
+              >
+                {handle}
+              </div>
             </div>
             {shortBio ? (
               <div style={{ display: "flex", marginTop: 18, fontSize: 30, lineHeight: 1.3, color: MUTED }}>{shortBio}</div>

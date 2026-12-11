@@ -3,6 +3,7 @@ import { createAnonClient } from "./supabase/admin";
 import { parseTopFour } from "./localData";
 import { escapeLike } from "./follows";
 import { cleanGame } from "./text";
+import { safeAvatarUrl } from "./avatar";
 import type { Game } from "./types";
 import type { PublicList, ReviewItem } from "@/components/PublicProfileTabs";
 
@@ -35,7 +36,7 @@ async function loadProfileUncached(rawUsername: string, light: boolean) {
 
   // "light" (link-preview images) skips the lists and follower counts, which it doesn't show.
   const noRows = Promise.resolve({ data: [] as never[], count: 0 });
-  const [games, lists, followers, following] = await Promise.all([
+  const [games, lists, followers, following, avatar] = await Promise.all([
     sb
       .from("user_games")
       .select("game_data, owned, wishlist, rating, review_text, played_date, updated_at")
@@ -56,6 +57,8 @@ async function loadProfileUncached(rawUsername: string, light: boolean) {
     light
       ? noRows
       : sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", profile.id),
+    // Separate query: pages keep working before the avatar_url column exists (it just comes back empty).
+    sb.from("profiles").select("avatar_url").eq("id", profile.id).maybeSingle(),
   ]);
 
   const listRows = lists.data ?? [];
@@ -80,6 +83,7 @@ async function loadProfileUncached(rawUsername: string, light: boolean) {
       id: profile.id as string,
       username: profile.username as string,
       bio: (profile.bio as string | null) ?? "",
+      avatarUrl: safeAvatarUrl(avatar.data?.avatar_url as string | null | undefined),
     },
     topFour: parseTopFour(profile.top_four),
     owned: rows.filter((r) => r.owned).map((r) => r.game_data),
