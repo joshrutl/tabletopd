@@ -2,124 +2,26 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Dices } from "lucide-react";
-import { createAnonClient } from "@/lib/supabase/admin";
-import { parseTopFour } from "@/lib/localData";
-import { escapeLike } from "@/lib/follows";
-import { cleanGame } from "@/lib/text";
+import { loadProfile } from "@/lib/publicProfile";
 import { shareMetadata } from "@/lib/site";
-import type { Game } from "@/lib/types";
 import { Poster } from "@/components/GameCard";
 import FollowSection from "@/components/FollowSection";
-import PublicProfileTabs, { type PublicList, type ReviewItem } from "@/components/PublicProfileTabs";
+import PublicProfileTabs from "@/components/PublicProfileTabs";
 
 export const dynamic = "force-dynamic";
-
-const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
-
-interface GameRow {
-  game_data: Game;
-  owned: boolean;
-  wishlist: boolean;
-  rating: number | string | null;
-  review_text: string | null;
-  played_date: string | null;
-  updated_at: string;
-}
-
-/** Everything on this page is public data, read with the anon key; RLS decides what comes back. */
-async function loadProfile(rawUsername: string) {
-  const username = decodeURIComponent(rawUsername);
-  if (!USERNAME.test(username)) return null;
-  const sb = createAnonClient();
-  if (!sb) return null;
-
-  // Case-insensitive (the schema enforces uniqueness on lower(username)).
-  const { data: profile } = await sb
-    .from("profiles")
-    .select("id, username, bio, top_four")
-    .ilike("username", escapeLike(username))
-    .maybeSingle();
-  if (!profile) return null;
-
-  const [games, lists, followers, following] = await Promise.all([
-    sb
-      .from("user_games")
-      .select("game_data, owned, wishlist, rating, review_text, played_date, updated_at")
-      .eq("user_id", profile.id)
-      .order("updated_at", { ascending: false })
-      .limit(1000),
-    sb
-      .from("lists")
-      .select("id, title, description, is_ranked")
-      .eq("user_id", profile.id)
-      .eq("is_public", true)
-      .order("updated_at", { ascending: false }),
-    sb.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", profile.id),
-    sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", profile.id),
-  ]);
-
-  const listRows = lists.data ?? [];
-  const itemsByList = new Map<string, Array<{ game: Game; note: string }>>();
-  if (listRows.length > 0) {
-    const { data: items } = await sb
-      .from("list_items")
-      .select("list_id, game_data, note, position")
-      .in("list_id", listRows.map((l) => l.id))
-      .order("position", { ascending: true });
-    for (const i of items ?? []) {
-      const arr = itemsByList.get(i.list_id) ?? [];
-      arr.push({ game: cleanGame(i.game_data as Game), note: i.note ?? "" });
-      itemsByList.set(i.list_id, arr);
-    }
-  }
-
-  const rows = ((games.data ?? []) as GameRow[]).map((r) => ({ ...r, game_data: cleanGame(r.game_data) }));
-  const rated = rows.filter((r) => Number(r.rating) > 0);
-  return {
-    profile: {
-      id: profile.id as string,
-      username: profile.username as string,
-      bio: (profile.bio as string | null) ?? "",
-    },
-    topFour: parseTopFour(profile.top_four),
-    owned: rows.filter((r) => r.owned).map((r) => r.game_data),
-    playedCount: rows.filter((r) => r.played_date || Number(r.rating) > 0).length,
-    avgRating: rated.length ? rated.reduce((s, r) => s + Number(r.rating), 0) / rated.length : null,
-    reviews: rows
-      .filter((r) => Number(r.rating) > 0 || r.review_text)
-      .map(
-        (r): ReviewItem => ({
-          game: r.game_data,
-          rating: Number(r.rating) || 0,
-          review: r.review_text ?? "",
-          playedOn: r.played_date ?? "",
-          at: Date.parse(r.updated_at) || 0,
-        }),
-      ),
-    lists: listRows.map(
-      (l): PublicList => ({
-        id: l.id,
-        title: l.title,
-        description: l.description ?? "",
-        isRanked: Boolean(l.is_ranked),
-        items: itemsByList.get(l.id) ?? [],
-      }),
-    ),
-    followers: followers.count ?? 0,
-    following: following.count ?? 0,
-  };
-}
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }): Promise<Metadata> {
   const data = await loadProfile((await params).username);
   if (!data) return { title: "Profile not found — Tabletopd" };
-  const { profile, owned, lists } = data;
+  const { profile, owned, playedCount, avgRating } = data;
+  const stats = `${owned.length} Owned • ${playedCount} Played • ${avgRating ? avgRating.toFixed(1) : "—"} Avg Rating`;
+  const bio = profile.bio.trim();
   return shareMetadata({
     title: `@${profile.username} — Tabletopd`,
-    description:
-      profile.bio ||
-      `@${profile.username} on Tabletopd: ${owned.length} games owned, ${lists.length} ${lists.length === 1 ? "list" : "lists"}.`,
+    // The bio leads when there is one (trimmed to leave room for the stats), then the numbers.
+    description: bio ? `${bio.length > 110 ? `${bio.slice(0, 107).trimEnd()}…` : bio} — ${stats}` : stats,
     path: `/u/${profile.username}`,
+    useBrandImage: false, // app/u/[username]/opengraph-image.tsx provides the profile card
   });
 }
 

@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { SITE_NAME } from "@/lib/site";
+import { fauxBold } from "@/lib/og";
 
 /**
  * The link-preview card (Open Graph) for every page: 1200x630, drawn entirely with CSS and SVG so
@@ -118,20 +119,6 @@ function Pill({ label, color }: { label: string; color: string }) {
 }
 
 export default function OpenGraphImage() {
-  // The bundled font has a single (regular) weight, so "bold" text is built up with a hairline
-  // text-shadow in the same color instead of relying on a heavier font file.
-  const faux = (color: string, r = 2.2) => {
-    const pts: string[] = [];
-    for (const radius of [r, r / 2]) {
-      for (let a = 0; a < 360; a += 30) {
-        const x = (Math.cos((a * Math.PI) / 180) * radius).toFixed(2);
-        const y = (Math.sin((a * Math.PI) / 180) * radius).toFixed(2);
-        pts.push(`${x}px ${y}px 0 ${color}`);
-      }
-    }
-    return pts.join(", ");
-  };
-
   return new ImageResponse(
     (
       <div
@@ -240,7 +227,7 @@ export default function OpenGraphImage() {
               fontSize: 112,
               color: "#FFFFFF",
               letterSpacing: -2,
-              textShadow: faux("#FFFFFF"),
+              textShadow: fauxBold("#FFFFFF"),
             }}
           >
             {SITE_NAME}

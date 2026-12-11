@@ -29,8 +29,18 @@ export const SITE_DESCRIPTION =
  * to keep link previews complete. The image routes are app/opengraph-image.tsx and
  * app/twitter-image.tsx, resolved against `metadataBase`.
  */
-export function shareMetadata(opts: { title: string; description?: string; path: string }) {
+export function shareMetadata(opts: {
+  title: string;
+  description?: string;
+  path: string;
+  /**
+   * Set false when the page has its own opengraph-image / twitter-image file: leaving `images`
+   * out lets Next attach that file's image, whereas naming an image here would override it.
+   */
+  useBrandImage?: boolean;
+}) {
   const description = opts.description ?? SITE_DESCRIPTION;
+  const brand = opts.useBrandImage !== false;
   return {
     title: opts.title,
     description,
@@ -40,13 +50,15 @@ export function shareMetadata(opts: { title: string; description?: string; path:
       title: opts.title,
       description,
       url: opts.path,
-      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Tabletopd: track, rate & share your board games" }],
+      ...(brand
+        ? { images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Tabletopd: track, rate & share your board games" }] }
+        : {}),
     },
     twitter: {
       card: "summary_large_image" as const,
       title: opts.title,
       description,
-      images: ["/twitter-image"],
+      ...(brand ? { images: ["/twitter-image"] } : {}),
     },
   };
 }
