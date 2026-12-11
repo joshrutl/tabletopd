@@ -31,7 +31,7 @@ export default function HomeClient({ initialFeed }: { initialFeed: SearchRespons
   const { shelf, save, toggle, importEntries, ready: shelfReady } = useShelf(auth.userId, onError);
   const top = useTopFour(auth.userId, onError);
   const listsState = useLists(auth.userId, onError);
-  const discover = useDiscover(initialFeed);
+  const discover = useDiscover(initialFeed, shelf, Boolean(auth.userId));
   const migration = useMigration({
     userId: auth.userId,
     shelf,
@@ -107,7 +107,7 @@ export default function HomeClient({ initialFeed }: { initialFeed: SearchRespons
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-5">
         {/* Kept mounted (just hidden) so search results and filters survive tab switches */}
         <div hidden={tab !== "discover"}>
-          <DiscoverView d={discover} shelf={shelf} {...handlers} />
+          <DiscoverView d={discover} shelf={shelf} userId={auth.userId} {...handlers} />
         </div>
         {tab === "shelf" && (
           <ShelfView

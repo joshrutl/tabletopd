@@ -281,3 +281,78 @@ drop policy if exists "users unfollow as themselves" on public.follows;
 create policy "users unfollow as themselves"
   on public.follows for delete to authenticated
   using (auth.uid() = follower_id);
+
+-- ---------------------------------------------------------------------------
+-- game_meta: searchable facts about games, used by Discover's filters and shelves.
+--
+-- Filled automatically whenever the app fetches a game from BGG's XML API, and in bulk by
+-- scripts/warm-game-meta.ts. Everyone can read it. Anyone can add a row that doesn't exist yet
+-- (insert only, with sanity checks below); updating existing rows needs the service role key,
+-- so set SUPABASE_SERVICE_ROLE_KEY on the server (and drop the insert policy) to lock it down.
+-- ---------------------------------------------------------------------------
+create table if not exists public.game_meta (
+  bgg_id                 integer primary key,
+  name                   text not null,
+  year_published         integer,
+  weight                 numeric(3, 2),                       -- complexity, 1 (light) to 5 (heavy)
+  min_players            smallint,
+  max_players            smallint,
+  playing_time           smallint,                            -- minutes
+  best_at_players        smallint[] not null default '{}',    -- BGG community "Best" player counts
+  recommended_at_players smallint[] not null default '{}',    -- "Best" or "Recommended"
+  categories             text[] not null default '{}',
+  mechanics              text[] not null default '{}',
+  rating                 numeric(4, 2),                       -- BGG average, 0-10
+  users_rated            integer,
+  min_age                smallint,
+  updated_at             timestamptz not null default now(),
+  constraint game_meta_weight_range  check (weight is null or (weight >= 1 and weight <= 5)),
+  constraint game_meta_players_range check (
+    (min_players is null or (min_players >= 1 and min_players <= 100)) and
+    (max_players is null or (max_players >= 1 and max_players <= 1000))
+  ),
+  constraint game_meta_time_range    check (playing_time is null or (playing_time >= 0 and playing_time <= 10000)),
+  constraint game_meta_rating_range  check (rating is null or (rating >= 0 and rating <= 10))
+);
+
+create index if not exists game_meta_weight_idx       on public.game_meta (weight);
+create index if not exists game_meta_players_idx      on public.game_meta (min_players, max_players);
+create index if not exists game_meta_time_idx         on public.game_meta (playing_time);
+create index if not exists game_meta_users_rated_idx  on public.game_meta (users_rated desc);
+create index if not exists game_meta_rating_idx       on public.game_meta (rating desc);
+create index if not exists game_meta_year_idx         on public.game_meta (year_published desc);
+create index if not exists game_meta_mechanics_gin    on public.game_meta using gin (mechanics);
+create index if not exists game_meta_categories_gin   on public.game_meta using gin (categories);
+create index if not exists game_meta_best_at_gin      on public.game_meta using gin (best_at_players);
+
+drop trigger if exists game_meta_set_updated_at on public.game_meta;
+create trigger game_meta_set_updated_at
+  before update on public.game_meta
+  for each row execute function public.set_updated_at();
+
+alter table public.game_meta enable row level security;
+
+drop policy if exists "game_meta is readable by everyone" on public.game_meta;
+create policy "game_meta is readable by everyone"
+  on public.game_meta for select to anon, authenticated using (true);
+
+drop policy if exists "anyone can add game_meta rows" on public.game_meta;
+create policy "anyone can add game_meta rows"
+  on public.game_meta for insert to anon, authenticated with check (true);
+
+-- ---------------------------------------------------------------------------
+-- game_trending: what Tabletopd members have been shelving, rating or logging in the last 14 days.
+-- Powers the "Trending on Tabletopd" sort.
+-- ---------------------------------------------------------------------------
+create or replace view public.game_trending
+  with (security_invoker = true) as
+select
+  bgg_id,
+  count(*)::int          as adds,
+  max(updated_at)        as last_activity
+from public.user_games
+where updated_at > now() - interval '14 days'
+  and (owned or wishlist or rating is not null or played_date is not null)
+group by bgg_id;
+
+grant select on public.game_trending to anon, authenticated;

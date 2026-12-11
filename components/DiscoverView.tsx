@@ -1,62 +1,41 @@
 "use client";
 
-import { useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
 import type { Shelf } from "@/lib/types";
 import type { Discover } from "@/lib/useDiscover";
-import { describeFilter, NO_FILTER, QUICK_MAX, SORT_HEADINGS } from "@/lib/filters";
+import { describeQuery, isFiltered, needsIndex, SORT_CHOICES } from "@/lib/discoverQuery";
 import type { CardHandlers } from "./GameCard";
 import GameGrid from "./GameGrid";
 import GameGridSkeleton from "./GameGridSkeleton";
-import FilterPanel, { Chip } from "./FilterPanel";
+import DiscoverFilters from "./DiscoverFilters";
+import DiscoverShelves from "./DiscoverShelves";
 
 interface Props extends CardHandlers {
   d: Discover;
   shelf: Shelf;
+  userId: string | null;
 }
 
-export default function DiscoverView({ d, shelf, ...handlers }: Props) {
-  const [panelOpen, setPanelOpen] = useState(false);
-  const { filter, setFilter, sort, query } = d;
+/** The index is still filling up: tell people why a filtered view can look short. */
+const THIN_INDEX = 1500;
 
-  const noFilters = filter.players === null && filter.maxTime === null;
-  const activeCount = (sort !== "popular" ? 1 : 0) + (filter.players !== null ? 1 : 0) + (filter.maxTime !== null ? 1 : 0);
+export default function DiscoverView({ d, shelf, userId, ...handlers }: Props) {
+  const { dq } = d;
+  const filtered = isFiltered(dq);
+  const searchedOnly = !needsIndex(dq);
+  const sortLabel = SORT_CHOICES.find((s) => s.id === dq.sort)?.label ?? "";
+
+  const heading = [dq.q.trim() ? `Results for “${dq.q.trim()}”` : filtered ? sortLabel : "Popular & Approachable", describeQuery(dq)]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section>
-      {/* Compact, wrapping chips: no horizontal scrolling. */}
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <Chip active={noFilters} onClick={() => setFilter(NO_FILTER)}>
-          All
-        </Chip>
-        <Chip
-          active={filter.players === 2}
-          onClick={() => setFilter({ ...filter, players: filter.players === 2 ? null : 2 })}
-        >
-          2-Player
-        </Chip>
-        <Chip
-          active={filter.maxTime === QUICK_MAX}
-          onClick={() => setFilter({ ...filter, maxTime: filter.maxTime === QUICK_MAX ? null : QUICK_MAX })}
-        >
-          Quick (&lt; 45m)
-        </Chip>
-        <button
-          onClick={() => setPanelOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-amber/60 px-3.5 py-1.5 text-sm font-medium text-amber transition hover:bg-amber/10"
-        >
-          <SlidersHorizontal size={14} /> Sort &amp; Filter
-          {activeCount > 0 && (
-            <span className="rounded-full bg-amber px-1.5 text-xs font-bold text-bg">{activeCount}</span>
-          )}
-        </button>
-      </div>
+      <DiscoverFilters d={d} />
 
-      <h1 className="mb-4 text-sm font-semibold uppercase tracking-widest text-muted">
-        {[query.trim() ? `Results for “${query.trim()}”` : SORT_HEADINGS[sort], describeFilter(filter)]
-          .filter(Boolean)
-          .join(" · ")}
-      </h1>
+      {/* Personalised and curated rows, only on the plain, unfiltered view */}
+      {!filtered && <DiscoverShelves shelf={shelf} userId={userId} {...handlers} />}
+
+      <h1 className="mb-4 text-sm font-semibold uppercase tracking-widest text-muted">{heading}</h1>
 
       {d.note && (
         <p className="mb-5 rounded-md border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
@@ -69,8 +48,16 @@ export default function DiscoverView({ d, shelf, ...handlers }: Props) {
           {d.error}
         </p>
       )}
+      {!searchedOnly && d.indexed !== null && d.indexed < THIN_INDEX && !d.loading && (
+        <p className="mb-5 rounded-md border border-line bg-surface/60 px-3 py-2 text-sm text-muted">
+          These filters search {d.indexed.toLocaleString()} games so far. The list grows as games are browsed and
+          as the library is loaded, so some matches may be missing.
+        </p>
+      )}
       {!d.loading && d.games.length === 0 && !d.error && (
-        <p className="py-20 text-center text-muted">No games match. Try another search or filter.</p>
+        <p className="py-20 text-center text-muted">
+          No games match. Try fewer filters{dq.q.trim() ? " or another search" : ""}.
+        </p>
       )}
 
       {/* Nothing on screen yet: card-shaped skeletons. Otherwise keep the current cards (dimmed)
@@ -82,20 +69,19 @@ export default function DiscoverView({ d, shelf, ...handlers }: Props) {
           aria-busy={d.loading}
           className={`transition-opacity duration-200 ${d.loading ? "pointer-events-none opacity-50" : "opacity-100"}`}
         >
-          <GameGrid games={d.games} shelf={shelf} prioritizeFirst={6} {...handlers} />
+          <GameGrid games={d.games} shelf={shelf} prioritizeFirst={filtered ? 0 : 6} {...handlers} />
         </div>
       )}
 
-      {panelOpen && (
-        <FilterPanel
-          sort={sort}
-          onSort={d.setSort}
-          filter={filter}
-          onFilter={setFilter}
-          sortApplies={d.sortApplied}
-          hotAvailable={d.hotAvailable}
-          onClose={() => setPanelOpen(false)}
-        />
+      {d.hasMore && !d.loading && (
+        <div className="mt-8 flex justify-center">
+          <button
+            onClick={d.loadMore}
+            className="rounded-full border border-line px-6 py-2 text-sm font-medium text-muted transition hover:border-muted hover:text-white"
+          >
+            Show more
+          </button>
+        </div>
       )}
     </section>
   );

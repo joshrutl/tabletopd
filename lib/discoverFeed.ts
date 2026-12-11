@@ -190,14 +190,12 @@ function localFeed(p: FeedParams, note?: string): SearchResponse {
 
 /* ---------------------------------- covers ----------------------------------- */
 
-/** Fill covers missing from a result using the Supabase `game_images` table: one quick query. */
-async function withStoredCovers(result: SearchResponse): Promise<SearchResponse> {
-  const missing = result.games.filter(
-    (g) => /^\d+$/.test(g.id) && !validImageUrl(g.thumbnail) && !validImageUrl(g.image),
-  );
-  if (missing.length === 0) return result;
+/** Fill covers missing from a list of games using the Supabase `game_images` table: one quick query. */
+export async function attachCovers(games: Game[]): Promise<Game[]> {
+  const missing = games.filter((g) => /^\d+$/.test(g.id) && !validImageUrl(g.thumbnail) && !validImageUrl(g.image));
+  if (missing.length === 0) return games;
   const sb = createAdminClient() ?? createAnonClient();
-  if (!sb) return result;
+  if (!sb) return games;
   try {
     const { data } = await sb
       .from("game_images")
@@ -209,11 +207,15 @@ async function withStoredCovers(result: SearchResponse): Promise<SearchResponse>
       const url = validImageUrl(row.image_url);
       if (url) covers.set(String(row.bgg_id), url);
     }
-    if (covers.size === 0) return result;
-    return { ...result, games: result.games.map((g) => (covers.has(g.id) ? { ...g, thumbnail: covers.get(g.id)! } : g)) };
+    if (covers.size === 0) return games;
+    return games.map((g) => (covers.has(g.id) ? { ...g, thumbnail: covers.get(g.id)! } : g));
   } catch {
-    return result; // covers will still load per card
+    return games; // covers will still load per card
   }
+}
+
+async function withStoredCovers(result: SearchResponse): Promise<SearchResponse> {
+  return { ...result, games: await attachCovers(result.games) };
 }
 
 /* ----------------------------------- public ---------------------------------- */

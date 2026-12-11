@@ -1,7 +1,10 @@
 import { XMLParser } from "fast-xml-parser";
+import { after } from "next/server";
 import type { Game } from "./types";
 import { firstValidImageUrl } from "./images";
 import { decodeHtmlEntities } from "./text";
+import { parseThingMeta, type MetaRow } from "./bggMeta";
+import { saveMeta } from "./gameMeta";
 
 /**
  * Server-side access to BGG's official XML API2. Every request carries the app's
@@ -109,9 +112,13 @@ function remember(t: Thing) {
   cache.set(t.id, { thing: t, until: Date.now() + THING_TTL_MS });
 }
 
-async function fetchBatch(ids: string[]): Promise<Thing[]> {
+async function fetchBatch(ids: string[]): Promise<{ things: Thing[]; metas: MetaRow[] }> {
   const data = (await bggFetch(`${BGG}/thing?id=${ids.join(",")}&stats=1`)) as { items?: { item?: unknown } };
-  return (toArray(data.items?.item) as Record<string, any>[]).map((item): Thing => {
+  const items = toArray(data.items?.item) as Record<string, any>[];
+  // The same response also carries weight, mechanics, categories and the player-count poll.
+  // Keep them (Discover's filters run on them) instead of throwing them away.
+  const metas = items.map((item) => parseThingMeta(item)).filter((m): m is MetaRow => m !== null);
+  const things = items.map((item): Thing => {
     const names = toArray(item.name) as Record<string, any>[];
     const primary = names.find((n) => n["@_type"] === "primary") ?? names[0];
     const avg = num(item.statistics?.ratings?.average?.["@_value"], 0);
@@ -130,6 +137,7 @@ async function fetchBatch(ids: string[]): Promise<Thing[]> {
       rating: avg > 0 ? Math.round(avg * 10) / 10 : null,
     };
   });
+  return { things, metas };
 }
 
 export interface ThingsResult {
@@ -155,6 +163,7 @@ export async function getThings(ids: string[]): Promise<ThingsResult> {
 
   const fetched: Thing[] = [];
   const failed: string[] = [];
+  const metas: MetaRow[] = [];
   const batches: string[][] = [];
   for (let i = 0; i < missing.length; i += THING_BATCH) batches.push(missing.slice(i, i + THING_BATCH));
 
@@ -163,7 +172,9 @@ export async function getThings(ids: string[]): Promise<ThingsResult> {
   for (const batch of batches) {
     await limited(async () => {
       try {
-        for (const t of await fetchBatch(batch)) {
+        const result = await fetchBatch(batch);
+        metas.push(...result.metas);
+        for (const t of result.things) {
           remember(t);
           things.set(t.id, t);
           fetched.push(t);
@@ -175,7 +186,37 @@ export async function getThings(ids: string[]): Promise<ThingsResult> {
       await sleep(PAUSE_BETWEEN_BATCHES_MS);
     });
   }
+  saveMetaInBackground(metas);
   return { things, fetched, failed };
+}
+
+/** Metadata rows (weight, mechanics...) for games straight from BGG, in batches. Never throws. */
+export async function getMetas(ids: string[]): Promise<MetaRow[]> {
+  const unique = [...new Set(ids)].filter((id) => /^\d+$/.test(id));
+  const out: MetaRow[] = [];
+  for (let i = 0; i < unique.length; i += THING_BATCH) {
+    await limited(async () => {
+      try {
+        out.push(...(await fetchBatch(unique.slice(i, i + THING_BATCH))).metas);
+      } catch (e) {
+        console.error("[bgg] meta batch failed:", e instanceof Error ? e.message : e);
+      }
+      await sleep(PAUSE_BETWEEN_BATCHES_MS);
+    });
+  }
+  saveMetaInBackground(out);
+  return out;
+}
+
+/** Upserts game_meta rows without making the caller wait (and without ever throwing). */
+export function saveMetaInBackground(rows: MetaRow[]): void {
+  if (rows.length === 0) return;
+  const job = () => saveMeta(rows);
+  try {
+    after(job); // keeps the serverless function alive until the write finishes
+  } catch {
+    void job(); // outside a request (scripts, tests)
+  }
 }
 
 /* ------------------------------ game details ------------------------------ */
@@ -226,6 +267,9 @@ export async function getThingDetails(id: string): Promise<ThingDetails | null> 
     });
     const item = toArray(data.items?.item)[0] as Record<string, any> | undefined;
     if (!item) return null;
+
+    const meta = parseThingMeta(item);
+    if (meta) saveMetaInBackground([meta]);
 
     const links = toArray(item.link) as Array<Record<string, string>>;
     const names = (type: string) =>

@@ -1,39 +1,80 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { Game, SearchResponse, SortId } from "./types";
-import { NO_FILTER, type GameFilter } from "./filters";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Game, SearchResponse, Shelf, ShelfEntry } from "./types";
 import { rememberCovers } from "./imageCache";
+import {
+  DEFAULT_QUERY,
+  needsIndex,
+  parseQuery,
+  queryToParams,
+  type DiscoverQuery,
+} from "./discoverQuery";
 
 const DEBOUNCE_MS = 350;
+const PAGE = 24;
 
-const keyOf = (query: string, sort: SortId, filter: GameFilter) =>
-  `${query.trim()}|${sort}|${filter.players ?? ""}|${filter.maxTime ?? ""}`;
-const DEFAULT_KEY = keyOf("", "popular", NO_FILTER);
+/** A game the user already has a history with: owned, rated or played (a wishlist alone doesn't count). */
+export const isKnownGame = (e: ShelfEntry | undefined) => Boolean(e && (e.owned || e.rating > 0 || e.playedOn));
+
+/** Games the user loves, best first. Used to rank "Best Match" and for "Because you loved...". */
+export function lovedGames(shelf: Shelf, max = 6): ShelfEntry[] {
+  const entries = Object.values(shelf).filter((e) => /^\d+$/.test(e.game.id));
+  const rated = entries.filter((e) => e.rating >= 4).sort((a, b) => b.rating - a.rating || b.updatedAt - a.updatedAt);
+  if (rated.length > 0) return rated.slice(0, max);
+  return entries.filter((e) => e.owned).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, Math.min(max, 4));
+}
+
+function requestKey(dq: DiscoverQuery, limit: number, hide: boolean, taste: string): string {
+  const mode = needsIndex(dq) ? "index" : "feed";
+  return [
+    mode,
+    dq.q.trim(),
+    dq.sort,
+    dq.players ?? "",
+    dq.weight ?? "",
+    dq.time ?? "",
+    dq.tags.join(","),
+    hide ? 1 : 0,
+    mode === "index" ? limit : 0,
+    dq.sort === "match" ? taste : "",
+  ].join("|");
+}
 
 /**
- * State + fetching for the Discover feed. Lives in the page so it survives tab switches.
+ * State + fetching for Discover. Lives in the page so it survives tab switches.
  *
- * `initial` is the feed the server already rendered for the default view: it is shown immediately
- * with no request and no debounce. If the server only had a quick local stand-in (`provisional`),
- * the live version is fetched right away and swapped in quietly, without a loading state.
+ * - Filters live in the URL (?players=2&weight=light&tags=co-op...), so a filtered view can be
+ *   bookmarked or shared. The server renders the default view; a link with filters swaps in the
+ *   filtered results right after load.
+ * - Plain browsing (search text, sort, player count) keeps using the catalogue feed. Anything that
+ *   needs weight, mechanics or "trending" is answered by /api/discover from the game_meta index.
+ * - `initial` is the feed the server already rendered for the default view: shown immediately, no
+ *   request. If it was only a quick local stand-in (`provisional`), the live version is fetched
+ *   and swapped in quietly.
  */
-export function useDiscover(initial: SearchResponse | null = null) {
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortId>("popular");
-  const [filter, setFilter] = useState<GameFilter>(NO_FILTER);
+export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signedIn: boolean) {
+  const [dq, setDq] = useState<DiscoverQuery>(DEFAULT_QUERY);
+  const [limit, setLimit] = useState(PAGE);
   const [games, setGames] = useState<Game[]>(initial?.games ?? []);
   const [source, setSource] = useState<SearchResponse["source"]>(initial?.source ?? "local");
   const [note, setNote] = useState<string | undefined>(initial?.source === "mock" ? initial.note : undefined);
   const [hotAvailable, setHotAvailable] = useState(Boolean(initial?.hotAvailable));
   const [sortApplied, setSortApplied] = useState(initial?.sortApplied !== false);
+  const [hasMore, setHasMore] = useState(false);
+  const [indexed, setIndexed] = useState<number | null>(null);
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
 
-  // The request key the games on screen belong to, and whether a live upgrade is still owed.
-  const shownKey = useRef<string | null>(initial ? DEFAULT_KEY : null);
+  const hide = dq.hideKnown && signedIn;
+  const tasteIds = useMemo(() => lovedGames(shelf).map((e) => e.game.id).join(","), [shelf]);
+  const latest = useRef({ shelf, tasteIds });
+  latest.current = { shelf, tasteIds };
+
+  const shownKey = useRef<string | null>(initial ? requestKey(DEFAULT_QUERY, PAGE, false, "") : null);
   const upgradePending = useRef(Boolean(initial?.provisional));
   const lastQuery = useRef("");
+  const urlReady = useRef(false);
 
   // Covers that came with the server-rendered feed are known to every other screen.
   useEffect(() => {
@@ -41,8 +82,30 @@ export function useDiscover(initial: SearchResponse | null = null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Read filters from the URL once on load, and again on back/forward.
   useEffect(() => {
-    const key = keyOf(query, sort, filter);
+    const read = () => {
+      setDq(parseQuery(new URLSearchParams(window.location.search)));
+      setLimit(PAGE);
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+
+  // ...and keep the URL in step with the filters afterwards (without adding history entries).
+  useEffect(() => {
+    if (!urlReady.current) {
+      urlReady.current = true; // the first run happens before the URL has been read into state
+      return;
+    }
+    const qs = queryToParams(dq).toString().replace(/%2C/gi, ","); // keep ?tags=a,b readable
+    if (qs === window.location.search.replace(/^\?/, "").replace(/%2C/gi, ",")) return;
+    window.history.replaceState(window.history.state, "", qs ? `?${qs}` : window.location.pathname);
+  }, [dq]);
+
+  useEffect(() => {
+    const key = requestKey(dq, limit, hide, tasteIds);
     const isUpgrade = shownKey.current === key && upgradePending.current;
     if (shownKey.current === key && !isUpgrade) {
       setLoading(false); // back to what's already on screen
@@ -50,18 +113,34 @@ export function useDiscover(initial: SearchResponse | null = null) {
     }
 
     // Only typing needs a debounce; tapping a chip or a sort option is a single deliberate action.
-    const typing = query !== lastQuery.current;
-    lastQuery.current = query;
+    const typing = dq.q !== lastQuery.current;
+    lastQuery.current = dq.q;
 
     const controller = new AbortController();
     if (!isUpgrade) setLoading(true); // an upgrade swaps in quietly
     const t = setTimeout(
       async () => {
-        const params = new URLSearchParams({ q: query.trim(), sort });
-        if (filter.players) params.set("players", String(filter.players));
-        if (filter.maxTime) params.set("maxTime", String(filter.maxTime));
+        const useIndex = needsIndex(dq);
+        const params = new URLSearchParams();
+        if (dq.q.trim()) params.set("q", dq.q.trim());
+        if (dq.sort !== "popular") params.set("sort", dq.sort);
+        if (dq.players) params.set("players", String(dq.players));
+        if (useIndex) {
+          if (dq.weight) params.set("weight", dq.weight);
+          if (dq.time) params.set("time", dq.time);
+          if (dq.tags.length) params.set("tags", dq.tags.join(","));
+          params.set("limit", String(limit));
+          const { shelf: s, tasteIds: taste } = latest.current;
+          if (dq.sort === "match" && taste) params.set("taste", taste);
+          if (hide) {
+            const known = Object.values(s).filter(isKnownGame).map((e) => e.game.id).filter((id) => /^\d+$/.test(id));
+            if (known.length) params.set("exclude", known.slice(0, 400).join(","));
+          }
+        }
         try {
-          const res = await fetch(`/api/bgg/search?${params}`, { signal: controller.signal });
+          const res = await fetch(`${useIndex ? "/api/discover" : "/api/bgg/search"}?${params}`, {
+            signal: controller.signal,
+          });
           if (!res.ok) throw new Error(`Search failed (${res.status})`);
           const data = (await res.json()) as SearchResponse;
           rememberCovers(data.games); // covers in these results become available to every other screen
@@ -70,6 +149,8 @@ export function useDiscover(initial: SearchResponse | null = null) {
           setHotAvailable(Boolean(data.hotAvailable));
           setSortApplied(data.sortApplied !== false);
           setNote(data.source === "mock" ? data.note : undefined);
+          setHasMore(Boolean(data.hasMore));
+          setIndexed(data.source === "index" ? (data.indexed ?? 0) : null);
           setError(null);
           setLoading(false);
           shownKey.current = key;
@@ -87,22 +168,45 @@ export function useDiscover(initial: SearchResponse | null = null) {
       clearTimeout(t);
       controller.abort();
     };
-  }, [query, sort, filter]);
+  }, [dq, limit, hide, tasteIds]);
+
+  /** Change some filters at once; the page of results starts over. */
+  const update = useCallback((patch: Partial<DiscoverQuery>) => {
+    setDq((d) => ({ ...d, ...patch }));
+    setLimit(PAGE);
+  }, []);
+
+  const toggleTag = useCallback((id: string) => {
+    setDq((d) => ({ ...d, tags: d.tags.includes(id) ? d.tags.filter((t) => t !== id) : [...d.tags, id] }));
+    setLimit(PAGE);
+  }, []);
+
+  const reset = useCallback(() => {
+    setDq((d) => ({ ...DEFAULT_QUERY, q: d.q })); // keep what's typed in the search box
+    setLimit(PAGE);
+  }, []);
+
+  // "Hide games I already own or played": applied live too, so ticking a card's Own button hides it at once.
+  const visible = useMemo(() => (hide ? games.filter((g) => !isKnownGame(shelf[g.id])) : games), [hide, games, shelf]);
 
   return {
-    query,
-    setQuery,
-    sort,
-    setSort,
-    filter,
-    setFilter,
-    games,
+    dq,
+    update,
+    toggleTag,
+    reset,
+    query: dq.q,
+    setQuery: (q: string) => update({ q }),
+    games: visible,
     source,
     note,
     hotAvailable,
     sortApplied,
+    hasMore,
+    loadMore: () => setLimit((l) => Math.min(96, l + PAGE)),
+    indexed,
     loading,
     error,
+    signedIn,
   };
 }
 

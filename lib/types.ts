@@ -19,7 +19,11 @@ export type SortId = "popular" | "rated" | "highest" | "newest" | "hot";
 
 export interface SearchResponse {
   games: Game[];
-  source: "bgg" | "mock" | "local";
+  source: "bgg" | "mock" | "local" | "index";
+  /** Games in the game_meta index (only set for `source: "index"`); filters can only see these. */
+  indexed?: number;
+  /** More matches exist beyond the ones returned. */
+  hasMore?: boolean;
   /** False when the order is BGG's own (Hotness / its name search) rather than the chosen sort */
   sortApplied?: boolean;
   /** True when a BGG token is configured, so the "Hot on BGG" sort can be offered */

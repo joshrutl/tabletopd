@@ -6,7 +6,8 @@
                     "dev":  "next dev",
                     "build":  "next build",
                     "start":  "next start",
-                    "lint":  "next lint"
+                    "lint":  "next lint",
+                    "warm:meta":  "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/warm-game-meta.ts"
                 },
     "dependencies":  {
                          "@supabase/ssr":  "^0.12.7",

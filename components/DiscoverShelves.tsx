@@ -1,0 +1,191 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { Game, Shelf } from "@/lib/types";
+import { lovedGames, isKnownGame } from "@/lib/useDiscover";
+import { rememberCovers } from "@/lib/imageCache";
+import { createClient } from "@/lib/supabase/client";
+import { fetchFollowing } from "@/lib/follows";
+import { cleanGame } from "@/lib/text";
+import GameCard, { type CardHandlers } from "./GameCard";
+
+interface ShelfRow {
+  id: string;
+  title: string;
+  subtitle: string;
+  games: Game[];
+}
+
+interface CuratedResponse {
+  shelves: ShelfRow[];
+  indexed: number;
+}
+
+/** Curated rows come from the server (same for everyone); fetched once per page load. */
+function useCurated(): ShelfRow[] {
+  const [rows, setRows] = useState<ShelfRow[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/discover/shelves")
+      .then((r) => (r.ok ? (r.json() as Promise<CuratedResponse>) : null))
+      .then((data) => {
+        if (!live || !data) return;
+        data.shelves.forEach((s) => rememberCovers(s.games));
+        setRows(data.shelves);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return rows;
+}
+
+/** "Because you loved <your top-rated game>": the same mechanics and categories, similar weight. */
+function useBecauseYouLoved(shelf: Shelf): ShelfRow | null {
+  const topId = useMemo(() => lovedGames(shelf, 1)[0]?.game.id ?? null, [shelf]);
+  const [row, setRow] = useState<ShelfRow | null>(null);
+
+  useEffect(() => {
+    if (!topId) {
+      setRow(null);
+      return;
+    }
+    let live = true;
+    const known = Object.values(shelf).filter(isKnownGame).map((e) => e.game.id).slice(0, 300);
+    fetch(`/api/discover/similar?id=${topId}&exclude=${known.join(",")}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ title: string; games: Game[] }>) : null))
+      .then((data) => {
+        if (!live) return;
+        if (!data || data.games.length === 0) return setRow(null);
+        rememberCovers(data.games);
+        setRow({ id: "loved", title: `Because You Loved ${data.title}`, subtitle: "Shares its mechanics and feel", games: data.games });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // Only the top game decides the row; later shelf edits shouldn't refetch it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topId]);
+
+  return topId ? row : null;
+}
+
+/** Games rated 4+ by the people you follow, most-loved first (needs an account and some follows). */
+function usePopularWithFriends(userId: string | null, shelf: Shelf): ShelfRow | null {
+  const [rows, setRows] = useState<Array<{ game: Game; friends: number; avg: number }>>([]);
+  const [followCount, setFollowCount] = useState(0);
+
+  useEffect(() => {
+    if (!userId) {
+      setRows([]);
+      return;
+    }
+    let live = true;
+    (async () => {
+      const sb = createClient();
+      if (!sb) return;
+      const following = await fetchFollowing(userId);
+      if (!live) return;
+      setFollowCount(following.length);
+      if (following.length === 0) return setRows([]);
+      const { data } = await sb
+        .from("user_games")
+        .select("user_id, game_data, rating")
+        .in("user_id", following.map((p) => p.id))
+        .gte("rating", 4)
+        .order("updated_at", { ascending: false })
+        .limit(400);
+      if (!live) return;
+      const byGame = new Map<string, { game: Game; users: Set<string>; sum: number }>();
+      for (const r of data ?? []) {
+        const game = cleanGame(r.game_data as Game);
+        if (!game?.id) continue;
+        const e = byGame.get(game.id) ?? { game, users: new Set<string>(), sum: 0 };
+        if (!e.users.has(r.user_id as string)) {
+          e.users.add(r.user_id as string);
+          e.sum += Number(r.rating) || 0;
+        }
+        byGame.set(game.id, e);
+      }
+      setRows(
+        [...byGame.values()]
+          .map((e) => ({ game: e.game, friends: e.users.size, avg: e.sum / e.users.size }))
+          .sort((a, b) => b.friends - a.friends || b.avg - a.avg),
+      );
+    })().catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+
+  return useMemo(() => {
+    const games = rows.filter((r) => !isKnownGame(shelf[r.game.id])).slice(0, 14);
+    if (games.length < 3) return null;
+    rememberCovers(games.map((r) => r.game));
+    return {
+      id: "friends",
+      title: "Popular With Friends",
+      subtitle: `Rated 4★+ by the ${followCount === 1 ? "person" : "people"} you follow`,
+      games: games.map((r) => r.game),
+    };
+  }, [rows, shelf, followCount]);
+}
+
+function Row({ row, shelf, handlers }: { row: ShelfRow; shelf: Shelf; handlers: CardHandlers }) {
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const page = (dir: 1 | -1) => scroller?.scrollBy({ left: dir * scroller.clientWidth * 0.85, behavior: "smooth" });
+
+  return (
+    <section className="mb-8" aria-label={row.title}>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="truncate text-lg font-bold text-white">{row.title}</h2>
+          <p className="truncate text-xs text-muted">{row.subtitle}</p>
+        </div>
+        <div className="hidden flex-none gap-1 sm:flex">
+          <button onClick={() => page(-1)} aria-label="Scroll left" className="rounded-full border border-line p-1.5 text-muted transition hover:border-muted hover:text-white">
+            <ChevronLeft size={16} />
+          </button>
+          <button onClick={() => page(1)} aria-label="Scroll right" className="rounded-full border border-line p-1.5 text-muted transition hover:border-muted hover:text-white">
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+      <div
+        ref={setScroller}
+        className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {row.games.map((g) => (
+          <div key={g.id} className="w-36 flex-none snap-start sm:w-40">
+            <GameCard game={g} entry={shelf[g.id]} {...handlers} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The rows shown above the main grid when nothing is searched or filtered. */
+export default function DiscoverShelves({
+  shelf,
+  userId,
+  ...handlers
+}: CardHandlers & { shelf: Shelf; userId: string | null }) {
+  const curated = useCurated();
+  const loved = useBecauseYouLoved(shelf);
+  const friends = usePopularWithFriends(userId, shelf);
+
+  // Personal rows first, then the trending row, then the moods.
+  const rows = [loved, friends, ...curated].filter((r): r is ShelfRow => r !== null);
+  if (rows.length === 0) return null;
+  return (
+    <div className="mb-2">
+      {rows.map((r) => (
+        <Row key={r.id} row={r} shelf={shelf} handlers={handlers} />
+      ))}
+    </div>
+  );
+}
