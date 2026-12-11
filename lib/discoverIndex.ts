@@ -162,16 +162,18 @@ interface Taste {
   weight: number | null;
 }
 
-function buildTaste(rows: Iterable<MetaRecord>): Taste {
+/** `importance` lets some games count more than others (a Top 4 favourite more than a wishlist item). */
+function buildTaste(rows: Iterable<MetaRecord>, importance?: Map<number, number>): Taste {
   const tags = new Map<string, number>();
   let weightSum = 0;
   let weightN = 0;
   for (const r of rows) {
-    for (const m of r.mechanics ?? []) tags.set(`m:${m}`, (tags.get(`m:${m}`) ?? 0) + 1);
-    for (const c of r.categories ?? []) tags.set(`c:${c}`, (tags.get(`c:${c}`) ?? 0) + 0.7);
+    const w = importance?.get(r.bgg_id) ?? 1;
+    for (const m of r.mechanics ?? []) tags.set(`m:${m}`, (tags.get(`m:${m}`) ?? 0) + w);
+    for (const c of r.categories ?? []) tags.set(`c:${c}`, (tags.get(`c:${c}`) ?? 0) + 0.7 * w);
     if (r.weight) {
-      weightSum += Number(r.weight);
-      weightN++;
+      weightSum += Number(r.weight) * w;
+      weightN += w;
     }
   }
   return { tags, weight: weightN ? weightSum / weightN : null };
@@ -203,20 +205,50 @@ function playerTier(r: MetaRecord, players: number | null): number {
   return hit(r.best_at_players) ? 0 : hit(r.recommended_at_players) ? 1 : 2;
 }
 
+/** Below this many games with real activity, Trending is topped up with recent, well-rated games. */
+const MIN_ACTIVE = 12;
+const BACKFILL_TO = 24;
+
+/**
+ * game_id -> trending score. The score comes from the `game_trending` view: all-time shelf entries
+ * and ratings, with the last 14 / 30 days counting 3x / 1.5x. While fewer than 12 games have any
+ * activity, recent (2023+) games rated 7.5+ fill the rest, ranked below every real one (score 0).
+ */
 async function trendingIds(): Promise<Map<number, number>> {
   const sb = client();
   const out = new Map<number, number>();
   if (!sb) return out;
   try {
-    const { data } = await sb
-      .from("game_trending")
-      .select("bgg_id, adds")
-      .order("adds", { ascending: false })
-      .limit(150)
-      .abortSignal(AbortSignal.timeout(TIMEOUT_MS));
-    for (const r of data ?? []) out.set(r.bgg_id as number, r.adds as number);
+    const q = (cols: string, order: string) =>
+      sb.from("game_trending").select(cols).order(order, { ascending: false }).limit(150).abortSignal(AbortSignal.timeout(TIMEOUT_MS));
+    let { data, error } = await q("bgg_id, score", "score");
+    if (error) {
+      // The view hasn't been updated to the weighted version yet: fall back to its entry count.
+      ({ data, error } = await q("bgg_id, adds", "adds"));
+    }
+    if (!error) {
+      for (const r of (data ?? []) as unknown as Array<{ bgg_id: number; score?: number | string; adds?: number }>) {
+        out.set(r.bgg_id, Number(r.score ?? r.adds) || 0);
+      }
+    }
   } catch {
-    /* the view doesn't exist yet (schema not applied): no trending data */
+    /* no trending data */
+  }
+  if (out.size < MIN_ACTIVE) {
+    const fill = await run(
+      sb
+        .from("game_meta")
+        .select("bgg_id")
+        .gte("year_published", 2023)
+        .gte("rating", 7.5)
+        .gte("users_rated", 300)
+        .order("users_rated", { ascending: false, nullsFirst: false })
+        .limit(BACKFILL_TO * 2),
+    );
+    for (const r of fill) {
+      if (out.size >= BACKFILL_TO) break;
+      if (!out.has(r.bgg_id)) out.set(r.bgg_id, 0);
+    }
   }
   return out;
 }
@@ -303,7 +335,7 @@ const cachedQuery = unstable_cache(
     if (r.indexed === 0) throw new NotCacheable();
     return r;
   },
-  ["discover-index-v2"],
+  ["discover-index-v3"],
   { revalidate: 600 },
 );
 export async function runIndexQuery(p: IndexParams): Promise<IndexResult> {
@@ -369,7 +401,7 @@ async function buildCurated(): Promise<{ shelves: ShelfRow[]; indexed: number }>
     {
       id: "trending",
       title: "Trending on Tabletopd",
-      subtitle: "What people have been shelving and rating lately",
+      subtitle: "Loved on Tabletopd, fresh activity first",
       rows:
         trending.size >= MIN_SHELF
           ? run(sel().in("bgg_id", [...trending.keys()])).then((r) =>
@@ -424,7 +456,7 @@ const cachedCurated = unstable_cache(
     if (r.shelves.length === 0) throw new NotCacheable();
     return r;
   },
-  ["discover-curated-v3"],
+  ["discover-curated-v4"],
   { revalidate: 1800 },
 );
 export async function curatedShelves(): Promise<{ shelves: ShelfRow[]; indexed: number }> {
@@ -468,3 +500,78 @@ export async function similarTo(id: string, exclude: string[]): Promise<{ title:
 }
 
 const sel = (sb: NonNullable<ReturnType<typeof client>>): QB => sb.from("game_meta").select(COLS);
+
+/* ------------------------------- picked for you ------------------------------ */
+
+export interface PickedInput {
+  /** Games the user rated 4 stars or more, with the rating */
+  loved: Array<{ id: string; rating: number }>;
+  top4: string[];
+  wishlist: string[];
+  /** Games they own, played or rated: never recommended */
+  exclude: string[];
+}
+
+const nameList = (names: string[]) =>
+  names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+
+/**
+ * "Picked for you": the mechanics, categories and typical complexity of everything the user loves
+ * (4-star+ ratings, Top 4 favourites, wishlist), matched against the index. Favourites count most.
+ */
+export async function pickedForYou(input: PickedInput): Promise<{ subtitle: string; games: Game[] } | null> {
+  const sb = client();
+  if (!sb) return null;
+  const ok = (id: string) => /^\d{1,9}$/.test(id);
+
+  const importance = new Map<number, number>(); // bgg id -> how much this game shapes the taste
+  const add = (id: string, w: number) => ok(id) && importance.set(Number(id), (importance.get(Number(id)) ?? 0) + w);
+  for (const l of input.loved.slice(0, 60)) add(l.id, 1 + Math.max(0, Math.min(1, l.rating - 4)) * 0.5);
+  for (const id of input.top4.slice(0, 4)) add(id, 2);
+  for (const id of input.wishlist.slice(0, 40)) add(id, 0.8);
+  if (importance.size < 2) return null;
+
+  // Index rows for these games; a few missing ones (not in the index yet) are fetched from BGG.
+  const seeds = new Map<number, MetaRecord>();
+  const ids = [...importance.keys()];
+  for (let i = 0; i < ids.length; i += 100) {
+    for (const r of await run(sb.from("game_meta").select(COLS).in("bgg_id", ids.slice(i, i + 100)))) seeds.set(r.bgg_id, r);
+  }
+  const missing = ids.filter((id) => !seeds.has(id)).slice(0, 20);
+  if (missing.length > 0 && process.env.BGG_API_TOKEN) {
+    const fetched = await Promise.race([getMetas(missing.map(String)), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+    for (const m of fetched ?? []) seeds.set(m.bgg_id, m as unknown as MetaRecord);
+  }
+  if (seeds.size < 2) return null;
+
+  const taste = buildTaste(seeds.values(), importance);
+  const top = (prefix: "m:" | "c:", n: number) =>
+    [...taste.tags].filter(([k]) => k.startsWith(prefix)).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k.slice(2));
+  const topMechanics = top("m:", 8);
+  const topCategories = top("c:", 5);
+  if (topMechanics.length + topCategories.length === 0) return null;
+
+  const skip = new Set([...input.exclude.filter(ok).map(Number), ...importance.keys()]); // owned/played, and the seeds themselves
+  const skipList = [...skip].slice(0, 500);
+  const pool = (column: "mechanics" | "categories", values: string[]) => {
+    if (values.length === 0) return Promise.resolve<MetaRecord[]>([]);
+    let qb = sb.from("game_meta").select(COLS).gte("users_rated", 500).overlaps(column, pgArray(values));
+    if (skipList.length) qb = qb.not("bgg_id", "in", `(${skipList.join(",")})`);
+    return run(qb.order("rating", { ascending: false, nullsFirst: false }).limit(250));
+  };
+  const [byMechanic, byCategory] = await Promise.all([pool("mechanics", topMechanics), pool("categories", topCategories)]);
+  const candidates = [...new Map([...byMechanic, ...byCategory].map((r) => [r.bgg_id, r])).values()].filter((r) => !skip.has(r.bgg_id));
+
+  const ranked = candidates
+    .map((r) => ({ r, s: matchScore(r, taste) }))
+    .sort((a, b) => b.s - a.s)
+    .slice(0, SHELF_SIZE)
+    .map((x) => x.r);
+  if (ranked.length < MIN_SHELF) return null;
+
+  const weightNote = taste.weight ? ` · around ${taste.weight.toFixed(1)} complexity` : "";
+  return {
+    subtitle: `Leans toward ${nameList([...topMechanics.slice(0, 2), ...topCategories.slice(0, 1)])}${weightNote}`,
+    games: await withCovers(ranked.map(metaToGame), 6000),
+  };
+}

@@ -52,6 +52,52 @@ function useCurated(initial: ShelfRow[]): { rows: ShelfRow[]; loaded: boolean } 
   return { rows, loaded };
 }
 
+/** "Picked for you": everything you love (4★+, Top 4, wishlist) boiled down to mechanics, categories and complexity. */
+function usePickedForYou(shelf: Shelf, topFourIds: string[]): ShelfRow | null {
+  const input = useMemo(() => {
+    const entries = Object.values(shelf).filter((e) => /^\d+$/.test(e.game.id));
+    return {
+      loved: entries.filter((e) => e.rating >= 4).map((e) => ({ id: e.game.id, rating: e.rating })),
+      top4: topFourIds.filter((id) => /^\d+$/.test(id)),
+      wishlist: entries.filter((e) => e.wishlist && !isKnownGame(e)).map((e) => e.game.id),
+      exclude: entries.filter(isKnownGame).map((e) => e.game.id),
+    };
+  }, [shelf, topFourIds]);
+  // Refetch only when the taste (not every little shelf edit) changes.
+  const signature = [input.loved.map((l) => l.id + l.rating).sort(), input.top4, [...input.wishlist].sort()].join("|");
+  const [row, setRow] = useState<ShelfRow | null>(null);
+
+  useEffect(() => {
+    if (input.loved.length + input.top4.length + input.wishlist.length < 2) {
+      setRow(null);
+      return;
+    }
+    const controller = new AbortController();
+    const t = setTimeout(() => {
+      fetch("/api/discover/picked", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? (r.json() as Promise<{ subtitle: string; games: Game[] }>) : null))
+        .then((data) => {
+          if (!data || data.games.length === 0) return setRow(null);
+          rememberCovers(data.games);
+          setRow({ id: "picked", title: "Picked For You", subtitle: data.subtitle, games: data.games });
+        })
+        .catch(() => {});
+    }, 600); // let a burst of shelf edits settle
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+
+  return row;
+}
+
 /** "Because you loved <your top-rated game>": the same mechanics and categories, similar weight. */
 function useBecauseYouLoved(shelf: Shelf): ShelfRow | null {
   const topId = useMemo(() => lovedGames(shelf, 1)[0]?.game.id ?? null, [shelf]);
@@ -198,11 +244,19 @@ function RowSkeleton() {
 export default function DiscoverShelves({
   shelf,
   userId,
+  topFourIds,
   initial,
   onBrowseAll,
   ...handlers
-}: CardHandlers & { shelf: Shelf; userId: string | null; initial: ShelfRow[]; onBrowseAll: () => void }) {
+}: CardHandlers & {
+  shelf: Shelf;
+  userId: string | null;
+  topFourIds: string[];
+  initial: ShelfRow[];
+  onBrowseAll: () => void;
+}) {
   const curated = useCurated(initial);
+  const picked = usePickedForYou(shelf, topFourIds);
   const loved = useBecauseYouLoved(shelf);
   const friends = usePopularWithFriends(userId, shelf);
 
@@ -211,7 +265,7 @@ export default function DiscoverShelves({
   const rows = useMemo(() => {
     const seen = new Set<string>(); // ids and (lower-cased) titles: two BGG entries can share a title
     const out: ShelfRow[] = [];
-    for (const row of [loved, friends, ...curated.rows]) {
+    for (const row of [picked, loved, friends, ...curated.rows]) {
       if (!row) continue;
       const games = row.games
         .filter((g) => !seen.has(g.id) && !seen.has(g.name.toLowerCase()) && !isKnownGame(shelf[g.id]))
@@ -225,7 +279,7 @@ export default function DiscoverShelves({
       out.push({ ...row, games });
     }
     return out;
-  }, [loved, friends, curated.rows, shelf]);
+  }, [picked, loved, friends, curated.rows, shelf]);
   return (
     <div>
       {rows.length === 0 && !curated.loaded && (

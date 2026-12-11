@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Game, SearchResponse } from "@/lib/types";
 import { useShelf } from "@/lib/useShelf";
@@ -52,6 +52,8 @@ export default function HomeClient({
     importLists: listsState.importLists,
     onError,
   });
+
+  const topFourIds = useMemo(() => top.slots.flatMap((g) => (g ? [g.id] : [])), [top.slots]);
 
   const [tab, setTab] = useState<Tab>("discover");
   const [shelfSeg, setShelfSeg] = useState<ShelfSeg>("owned");
@@ -114,7 +116,7 @@ export default function HomeClient({
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-5">
         {/* Kept mounted (just hidden) so search results and filters survive tab switches */}
         <div hidden={tab !== "discover"}>
-          <DiscoverView d={discover} shelf={shelf} userId={auth.userId} initialShelves={initialShelves} {...handlers} />
+          <DiscoverView d={discover} shelf={shelf} userId={auth.userId} topFourIds={topFourIds} initialShelves={initialShelves} {...handlers} />
         </div>
         {tab === "shelf" && (
           <ShelfView

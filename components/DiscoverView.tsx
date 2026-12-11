@@ -13,6 +13,8 @@ interface Props extends CardHandlers {
   d: Discover;
   shelf: Shelf;
   userId: string | null;
+  /** The user's Top 4 favourites (BGG ids), which weigh most in "Picked For You". */
+  topFourIds: string[];
   /** Shelves the server already built, so Featured arrives with cards in the HTML. */
   initialShelves: ShelfRow[];
 }
@@ -41,7 +43,7 @@ function Tabs({ d }: { d: Discover }) {
   );
 }
 
-export default function DiscoverView({ d, shelf, userId, initialShelves, ...handlers }: Props) {
+export default function DiscoverView({ d, shelf, userId, topFourIds, initialShelves, ...handlers }: Props) {
   const { dq } = d;
   const featured = dq.view === "featured";
   const filtered = isFiltered(dq);
@@ -63,6 +65,7 @@ export default function DiscoverView({ d, shelf, userId, initialShelves, ...hand
         <DiscoverShelves
           shelf={shelf}
           userId={userId}
+          topFourIds={topFourIds}
           initial={initialShelves}
           onBrowseAll={() => d.setView("all")}
           {...handlers}

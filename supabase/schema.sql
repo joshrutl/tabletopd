@@ -341,18 +341,40 @@ create policy "anyone can add game_meta rows"
   on public.game_meta for insert to anon, authenticated with check (true);
 
 -- ---------------------------------------------------------------------------
--- game_trending: what Tabletopd members have been shelving, rating or logging in the last 14 days.
--- Powers the "Trending on Tabletopd" sort.
+-- game_trending: how much Tabletopd members care about each game, all time, with recent activity
+-- counting extra. Powers the "Trending on Tabletopd" shelf and sort.
+--
+-- Every user_games row scores points:  +3 rated 4.0 or higher, +2 on a wishlist,
+-- +1 owned or played (a row can earn several). Rows rated below 3.0 are ignored entirely.
+-- Points are multiplied by 3 if the row changed in the last 14 days, by 1.5 if in the last 30,
+-- otherwise by 1, so older activity is the baseline and fresh activity floats to the top.
+--
+-- (CREATE OR REPLACE keeps the old columns bgg_id, adds and last_activity as they were and adds
+-- "score" at the end, so it is safe to run on top of the earlier version.)
 -- ---------------------------------------------------------------------------
 create or replace view public.game_trending
   with (security_invoker = true) as
 select
   bgg_id,
-  count(*)::int          as adds,
-  max(updated_at)        as last_activity
-from public.user_games
-where updated_at > now() - interval '14 days'
-  and (owned or wishlist or rating is not null or played_date is not null)
+  count(*)::int                  as adds,           -- how many shelf entries count
+  max(updated_at)                as last_activity,
+  round(sum(points * boost), 1)  as score
+from (
+  select
+    bgg_id,
+    updated_at,
+    (case when rating >= 4 then 3 else 0 end)
+      + (case when wishlist then 2 else 0 end)
+      + (case when owned or played_date is not null then 1 else 0 end) as points,
+    case
+      when updated_at > now() - interval '14 days' then 3
+      when updated_at > now() - interval '30 days' then 1.5
+      else 1
+    end as boost
+  from public.user_games
+  where rating is null or rating >= 3
+) scored
+where points > 0
 group by bgg_id;
 
 grant select on public.game_trending to anon, authenticated;
