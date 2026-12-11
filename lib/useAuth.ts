@@ -129,8 +129,11 @@ export function useAuth() {
       if (!sb || !userId) return "Not signed in.";
       try {
         const url = await uploadAvatar(userId, file);
-        const { error } = await sb.from("profiles").upsert({ id: userId, avatar_url: url });
-        if (error) return error.message;
+        // update + select().single(): if row security silently matched 0 rows this errors instead of
+        // reporting a save that never happened.
+        const { data, error } = await sb.from("profiles").update({ avatar_url: url }).eq("id", userId).select("avatar_url").single();
+        if (error) return `Couldn't save your photo: ${error.message}`;
+        if (data?.avatar_url !== url) return "Couldn't save your photo (the profile wasn't updated).";
         setProfile((p) => ({ username: p?.username ?? null, bio: p?.bio ?? "", avatarUrl: url }));
         return null;
       } catch (e) {
@@ -144,8 +147,8 @@ export function useAuth() {
   const removeAvatar = useCallback(async (): Promise<string | null> => {
     const sb = createClient();
     if (!sb || !userId) return "Not signed in.";
-    const { error } = await sb.from("profiles").upsert({ id: userId, avatar_url: null });
-    if (error) return error.message;
+    const { error } = await sb.from("profiles").update({ avatar_url: null }).eq("id", userId).select("id").single();
+    if (error) return `Couldn't remove your photo: ${error.message}`;
     setProfile((p) => (p ? { ...p, avatarUrl: null } : p));
     void deleteAvatarFile(userId).catch(() => {});
     return null;

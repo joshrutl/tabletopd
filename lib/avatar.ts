@@ -8,7 +8,8 @@ import { createClient } from "./supabase/client";
 
 export const AVATAR_SIZE = 256;
 const MAX_INPUT_BYTES = 15_000_000;
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+// No trailing slash: .env values often end in "/", which would never match a "/storage/..." prefix.
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, "");
 
 /**
  * Only our own avatars bucket counts as an avatar address. Anything else (an old value, a typo, or
@@ -17,7 +18,13 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
  */
 export function safeAvatarUrl(url: string | null | undefined): string | null {
   if (!url || !SUPABASE_URL) return null;
-  return url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/avatars/`) ? url : null;
+  try {
+    const u = new URL(url);
+    const ok = u.origin === new URL(SUPABASE_URL).origin && /^\/+storage\/v1\/object\/public\/avatars\//.test(u.pathname);
+    return ok ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 async function decode(file: File): Promise<{ source: CanvasImageSource; width: number; height: number; done: () => void }> {
