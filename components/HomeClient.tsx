@@ -18,12 +18,19 @@ import LogModal from "@/components/LogModal";
 import GameDetailsModal from "@/components/GameDetailsModal";
 import AuthModal from "@/components/AuthModal";
 import MigrationModal from "@/components/MigrationModal";
+import type { ShelfRow } from "@/components/DiscoverShelves";
 
 /**
  * The interactive app shell. The server renders the first Discover screen and passes it in as
  * `initialFeed`, so the page arrives with cards already in the HTML instead of a blank screen.
  */
-export default function HomeClient({ initialFeed }: { initialFeed: SearchResponse }) {
+export default function HomeClient({
+  initialFeed,
+  initialShelves,
+}: {
+  initialFeed: SearchResponse;
+  initialShelves: ShelfRow[];
+}) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const onError = useCallback((m: string) => setSyncError(m), []);
 
@@ -107,7 +114,7 @@ export default function HomeClient({ initialFeed }: { initialFeed: SearchRespons
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-5">
         {/* Kept mounted (just hidden) so search results and filters survive tab switches */}
         <div hidden={tab !== "discover"}>
-          <DiscoverView d={discover} shelf={shelf} userId={auth.userId} {...handlers} />
+          <DiscoverView d={discover} shelf={shelf} userId={auth.userId} initialShelves={initialShelves} {...handlers} />
         </div>
         {tab === "shelf" && (
           <ShelfView

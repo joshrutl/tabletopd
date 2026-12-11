@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SortId } from "@/lib/types";
-import { getFeed } from "@/lib/discoverFeed";
+import { FEED_RESULTS, MAX_FEED_RESULTS, getFeed } from "@/lib/discoverFeed";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
     sort: SORTS.includes(sortParam as SortId) ? (sortParam as SortId) : "popular",
     players: intParam(req, "players", 1, 20),
     maxTime: intParam(req, "maxTime", 1, 1000),
+    limit: Math.min(MAX_FEED_RESULTS, Math.max(FEED_RESULTS, intParam(req, "limit", 1, 1000) ?? FEED_RESULTS)),
   });
   return NextResponse.json(feed);
 }

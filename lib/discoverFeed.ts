@@ -26,12 +26,15 @@ export interface FeedParams {
   sort: SortId;
   players: number | null;
   maxTime: number | null;
+  /** How many games to return (24 per page; "Load more" asks for 48, 72...) */
+  limit: number;
 }
 
-export const DEFAULT_FEED: FeedParams = { q: "", sort: "popular", players: null, maxTime: null };
-
 export const FEED_RESULTS = 24;
-const FILTER_CANDIDATES = 120; // catalogue games considered when a filter is active
+export const MAX_FEED_RESULTS = 96;
+export const DEFAULT_FEED: FeedParams = { q: "", sort: "popular", players: null, maxTime: null, limit: FEED_RESULTS };
+
+const FILTER_CANDIDATES = 120; // catalogue games considered when a filter is active (more for longer pages)
 const FILTER_ROUND = 40; // ...resolved against BGG this many at a time
 const LIVE_REVALIDATE_S = 3600;
 
@@ -101,15 +104,15 @@ async function liveNameSearch(q: string, limit: number, ctx: Ctx): Promise<Game[
 }
 
 /** Enrich catalogue candidates in rounds and keep the games matching the filter until there are enough. */
-async function pickAndEnrich(candidates: Game[], filter: GameFilter, filtering: boolean, ctx: Ctx): Promise<Game[]> {
+async function pickAndEnrich(candidates: Game[], filter: GameFilter, filtering: boolean, limit: number, ctx: Ctx): Promise<Game[]> {
   const picked: Game[] = [];
-  const round = filtering ? FILTER_ROUND : FEED_RESULTS;
-  for (let i = 0; i < candidates.length && picked.length < FEED_RESULTS; i += round) {
+  const round = filtering ? FILTER_ROUND : limit;
+  for (let i = 0; i < candidates.length && picked.length < limit; i += round) {
     const enriched = await enrich(candidates.slice(i, i + round), ctx);
     picked.push(...enriched.filter((g) => matchesFilter(g, filter)));
     if (!filtering) break;
   }
-  return picked.slice(0, FEED_RESULTS);
+  return picked.slice(0, limit);
 }
 
 /** The live feed. Needs BGG_API_TOKEN. Throws on BGG failure; throws DegradedFeed when partial. */
@@ -123,27 +126,27 @@ async function buildLiveFeed(p: FeedParams): Promise<SearchResponse> {
 
   if (p.sort === "hot" && !p.q) {
     // "Hot on BGG": the one place BGG's Hotness list is used (explicit choice, no search text)
-    const pool = await liveHot(filtering ? 50 : FEED_RESULTS, ctx);
+    const pool = await liveHot(filtering ? 50 : p.limit, ctx);
     result = {
-      games: pool.filter((g) => matchesFilter(g, filter)).slice(0, FEED_RESULTS),
+      games: pool.filter((g) => matchesFilter(g, filter)).slice(0, p.limit),
       source: "bgg",
       sortApplied: false,
       hotAvailable: true,
     };
   } else {
-    const candidates = csv ? searchCsv(p.q, catalogueSort, filtering ? FILTER_CANDIDATES : FEED_RESULTS, NO_FILTER) : [];
+    const candidates = csv ? searchCsv(p.q, catalogueSort, filtering ? Math.max(FILTER_CANDIDATES, p.limit * 5) : p.limit, NO_FILTER) : [];
     if (candidates.length > 0) {
       result = {
-        games: await pickAndEnrich(candidates, filter, filtering, ctx),
+        games: await pickAndEnrich(candidates, filter, filtering, p.limit, ctx),
         source: "bgg",
         sortApplied: true,
         hotAvailable: true,
       };
     } else {
       // A name the catalogue doesn't know (or no catalogue at all): BGG's own search / hotness
-      const pool = p.q ? await liveNameSearch(p.q, filtering ? 50 : 12, ctx) : await liveHot(filtering ? 50 : FEED_RESULTS, ctx);
+      const pool = p.q ? await liveNameSearch(p.q, filtering ? 50 : 12, ctx) : await liveHot(filtering ? 50 : p.limit, ctx);
       result = {
-        games: pool.filter((g) => matchesFilter(g, filter)).slice(0, FEED_RESULTS),
+        games: pool.filter((g) => matchesFilter(g, filter)).slice(0, p.limit),
         source: "bgg",
         sortApplied: false,
         hotAvailable: true,
@@ -169,7 +172,7 @@ function localFeed(p: FeedParams, note?: string): SearchResponse {
   const catalogueSort: SortId = p.sort === "hot" ? "popular" : p.sort;
   if (csv) {
     return {
-      games: searchCsv(p.q, catalogueSort, FEED_RESULTS, filter),
+      games: searchCsv(p.q, catalogueSort, p.limit, filter),
       source: "local",
       note: note ?? "Searching the local BGG rankings dataset.",
       sortApplied: true,
@@ -239,5 +242,7 @@ export async function getFeed(p: FeedParams): Promise<SearchResponse> {
       }
     }
   }
-  return withStoredCovers(result);
+  // A full page from the ranked catalogue means there is probably more to load.
+  const hasMore = result.sortApplied !== false && result.source !== "mock" && result.games.length >= p.limit && p.limit < MAX_FEED_RESULTS;
+  return withStoredCovers({ ...result, hasMore });
 }

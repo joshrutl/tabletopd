@@ -36,7 +36,7 @@ function requestKey(dq: DiscoverQuery, limit: number, hide: boolean, taste: stri
     dq.time ?? "",
     dq.tags.join(","),
     hide ? 1 : 0,
-    mode === "index" ? limit : 0,
+    limit,
     dq.sort === "match" ? taste : "",
   ].join("|");
 }
@@ -75,6 +75,7 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
   const upgradePending = useRef(Boolean(initial?.provisional));
   const lastQuery = useRef("");
   const urlReady = useRef(false);
+  const lastView = useRef<DiscoverQuery["view"]>("featured");
 
   // Covers that came with the server-rendered feed are known to every other screen.
   useEffect(() => {
@@ -99,12 +100,23 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
       urlReady.current = true; // the first run happens before the URL has been read into state
       return;
     }
+    const viewChanged = dq.view !== lastView.current;
+    lastView.current = dq.view;
     const qs = queryToParams(dq).toString().replace(/%2C/gi, ","); // keep ?tags=a,b readable
     if (qs === window.location.search.replace(/^\?/, "").replace(/%2C/gi, ",")) return;
-    window.history.replaceState(window.history.state, "", qs ? `?${qs}` : window.location.pathname);
+    // Switching between Featured and All Games is a navigation (Back returns to the other tab);
+    // tweaking filters or typing just rewrites the current entry.
+    const url = qs ? `?${qs}` : window.location.pathname;
+    if (viewChanged) window.history.pushState(window.history.state, "", url);
+    else window.history.replaceState(window.history.state, "", url);
   }, [dq]);
 
   useEffect(() => {
+    // The shelves need no feed: skip the request until the grid is actually shown.
+    if (dq.view === "featured") {
+      setLoading(false);
+      return;
+    }
     const key = requestKey(dq, limit, hide, tasteIds);
     const isUpgrade = shownKey.current === key && upgradePending.current;
     if (shownKey.current === key && !isUpgrade) {
@@ -122,6 +134,7 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
       async () => {
         const useIndex = needsIndex(dq);
         const params = new URLSearchParams();
+        params.set("limit", String(limit));
         if (dq.q.trim()) params.set("q", dq.q.trim());
         if (dq.sort !== "popular") params.set("sort", dq.sort);
         if (dq.players) params.set("players", String(dq.players));
@@ -129,7 +142,6 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
           if (dq.weight) params.set("weight", dq.weight);
           if (dq.time) params.set("time", dq.time);
           if (dq.tags.length) params.set("tags", dq.tags.join(","));
-          params.set("limit", String(limit));
           const { shelf: s, tasteIds: taste } = latest.current;
           if (dq.sort === "match" && taste) params.set("taste", taste);
           if (hide) {
@@ -170,19 +182,28 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
     };
   }, [dq, limit, hide, tasteIds]);
 
+
   /** Change some filters at once; the page of results starts over. */
   const update = useCallback((patch: Partial<DiscoverQuery>) => {
-    setDq((d) => ({ ...d, ...patch }));
+    // Touching any search or filter control moves you from the shelves to the grid.
+    setDq((d) => ({ ...d, view: "all", ...patch }));
     setLimit(PAGE);
   }, []);
 
   const toggleTag = useCallback((id: string) => {
-    setDq((d) => ({ ...d, tags: d.tags.includes(id) ? d.tags.filter((t) => t !== id) : [...d.tags, id] }));
+    setDq((d) => ({ ...d, view: "all", tags: d.tags.includes(id) ? d.tags.filter((t) => t !== id) : [...d.tags, id] }));
     setLimit(PAGE);
   }, []);
 
+  /** Clear filters (the search text stays) but remain on the grid. */
   const reset = useCallback(() => {
-    setDq((d) => ({ ...DEFAULT_QUERY, q: d.q })); // keep what's typed in the search box
+    setDq((d) => ({ ...DEFAULT_QUERY, view: "all", q: d.q }));
+    setLimit(PAGE);
+  }, []);
+
+  /** Featured clears every filter and the search; All Games keeps whatever is set. */
+  const setView = useCallback((view: DiscoverQuery["view"]) => {
+    setDq((d) => (view === "featured" ? DEFAULT_QUERY : { ...d, view: "all" }));
     setLimit(PAGE);
   }, []);
 
@@ -194,6 +215,7 @@ export function useDiscover(initial: SearchResponse | null, shelf: Shelf, signed
     update,
     toggleTag,
     reset,
+    setView,
     query: dq.q,
     setQuery: (q: string) => update({ q }),
     games: visible,

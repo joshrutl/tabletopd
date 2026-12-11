@@ -90,7 +90,11 @@ export const SORT_CHOICES: { id: DiscoverSort; label: string }[] = [
   { id: "hot", label: "Hot on BGG" },
 ];
 
+/** "featured" = curated shelves; "all" = the filterable grid. Any search or filter implies "all". */
+export type DiscoverView = "featured" | "all";
+
 export interface DiscoverQuery {
+  view: DiscoverView;
   q: string;
   sort: DiscoverSort;
   /** 2, 3, 4 or 5 (5 = five or more). null = any. */
@@ -103,6 +107,7 @@ export interface DiscoverQuery {
 }
 
 export const DEFAULT_QUERY: DiscoverQuery = {
+  view: "featured",
   q: "",
   sort: "popular",
   players: null,
@@ -124,7 +129,8 @@ export function parseQuery(params: { get(name: string): string | null }): Discov
   const weight = params.get("weight") ?? "";
   const time = params.get("time") ?? "";
   const tags = (params.get("tags") ?? "").split(",").filter((t) => TAG_IDS.has(t));
-  return {
+  const parsed: DiscoverQuery = {
+    view: "featured",
     q: (params.get("q") ?? "").slice(0, 100),
     sort: SORT_IDS.has(sort) ? (sort as DiscoverSort) : "popular",
     players: Number.isInteger(players) && players >= 2 && players <= 5 ? players : null,
@@ -133,11 +139,15 @@ export function parseQuery(params: { get(name: string): string | null }): Discov
     tags: [...new Set(tags)],
     hideKnown: params.get("hide") === "1",
   };
+  // ?tab=all, or any search/filter in the link, opens the grid; a bare link opens the shelves.
+  if (params.get("tab") === "all" || isFiltered(parsed)) parsed.view = "all";
+  return parsed;
 }
 
 /** Only non-default values are written, so the default view keeps a clean URL. */
 export function queryToParams(q: DiscoverQuery): URLSearchParams {
   const p = new URLSearchParams();
+  if (q.view === "all" && !isFiltered(q)) p.set("tab", "all"); // filters already imply the grid
   if (q.q.trim()) p.set("q", q.q.trim());
   if (q.sort !== "popular") p.set("sort", q.sort);
   if (q.players) p.set("players", String(q.players));

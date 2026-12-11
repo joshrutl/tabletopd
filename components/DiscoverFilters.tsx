@@ -172,14 +172,14 @@ function Drawer({ d, onClose }: { d: Discover; onClose: () => void }) {
  * The Discover filter bar. Wide screens get the full set of controls inline; phones get a
  * compact row (Filters button, sort, quick player and time pills) and the rest in a drawer.
  */
-export default function DiscoverFilters({ d }: { d: Discover }) {
+export default function DiscoverFilters({ d, compact = false }: { d: Discover; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const count = activeFilterCount(d.dq);
 
   return (
     <div className="mb-5">
       {/* Wide screens */}
-      <div className="hidden rounded-xl border border-line bg-surface/50 p-4 md:block">
+      <div className={`rounded-xl border border-line bg-surface/50 p-4 ${compact ? "hidden" : "hidden md:block"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <SortSelect d={d} />
           <div className="flex items-center gap-4">
@@ -195,7 +195,7 @@ export default function DiscoverFilters({ d }: { d: Discover }) {
       </div>
 
       {/* Phones */}
-      <div className="md:hidden">
+      <div className={compact ? "" : "md:hidden"}>
         <div className="mb-3 flex items-center gap-2">
           <button
             onClick={() => setOpen(true)}

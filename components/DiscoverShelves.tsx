@@ -10,7 +10,7 @@ import { fetchFollowing } from "@/lib/follows";
 import { cleanGame } from "@/lib/text";
 import GameCard, { type CardHandlers } from "./GameCard";
 
-interface ShelfRow {
+export interface ShelfRow {
   id: string;
   title: string;
   subtitle: string;
@@ -22,24 +22,34 @@ interface CuratedResponse {
   indexed: number;
 }
 
-/** Curated rows come from the server (same for everyone); fetched once per page load. */
-function useCurated(): ShelfRow[] {
-  const [rows, setRows] = useState<ShelfRow[]>([]);
+/** Curated rows come from the server (same for everyone). Already in the page HTML when the server had them. */
+function useCurated(initial: ShelfRow[]): { rows: ShelfRow[]; loaded: boolean } {
+  const [rows, setRows] = useState<ShelfRow[]>(initial);
+  const [loaded, setLoaded] = useState(initial.length > 0);
   useEffect(() => {
+    if (initial.length > 0) return;
     let live = true;
     fetch("/api/discover/shelves")
       .then((r) => (r.ok ? (r.json() as Promise<CuratedResponse>) : null))
       .then((data) => {
-        if (!live || !data) return;
-        data.shelves.forEach((s) => rememberCovers(s.games));
-        setRows(data.shelves);
+        if (!live) return;
+        if (data) {
+          data.shelves.forEach((s) => rememberCovers(s.games));
+          setRows(data.shelves);
+        }
+        setLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => live && setLoaded(true));
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return rows;
+  useEffect(() => {
+    initial.forEach((s) => rememberCovers(s.games));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return { rows, loaded };
 }
 
 /** "Because you loved <your top-rated game>": the same mechanics and categories, similar weight. */
@@ -168,24 +178,55 @@ function Row({ row, shelf, handlers }: { row: ShelfRow; shelf: Shelf; handlers: 
   );
 }
 
-/** The rows shown above the main grid when nothing is searched or filtered. */
+function RowSkeleton() {
+  return (
+    <div className="mb-8" aria-hidden>
+      <div className="mb-3 h-5 w-48 animate-pulse rounded bg-surface" />
+      <div className="flex gap-4 overflow-hidden">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="aspect-[3/4] w-36 flex-none animate-pulse rounded-xl bg-surface sm:w-40" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The "Featured" tab: personal and curated rows, then a way into the full grid. */
 export default function DiscoverShelves({
   shelf,
   userId,
+  initial,
+  onBrowseAll,
   ...handlers
-}: CardHandlers & { shelf: Shelf; userId: string | null }) {
-  const curated = useCurated();
+}: CardHandlers & { shelf: Shelf; userId: string | null; initial: ShelfRow[]; onBrowseAll: () => void }) {
+  const curated = useCurated(initial);
   const loved = useBecauseYouLoved(shelf);
   const friends = usePopularWithFriends(userId, shelf);
 
   // Personal rows first, then the trending row, then the moods.
-  const rows = [loved, friends, ...curated].filter((r): r is ShelfRow => r !== null);
-  if (rows.length === 0) return null;
+  const rows = [loved, friends, ...curated.rows].filter((r): r is ShelfRow => r !== null);
   return (
-    <div className="mb-2">
+    <div>
+      {rows.length === 0 && !curated.loaded && (
+        <>
+          <RowSkeleton />
+          <RowSkeleton />
+        </>
+      )}
+      {rows.length === 0 && curated.loaded && (
+        <p className="py-12 text-center text-sm text-muted">Nothing featured yet. Browse the full catalogue instead.</p>
+      )}
       {rows.map((r) => (
         <Row key={r.id} row={r} shelf={shelf} handlers={handlers} />
       ))}
+      <div className="flex justify-center pb-2 pt-1">
+        <button
+          onClick={onBrowseAll}
+          className="rounded-full border border-line px-5 py-2 text-sm font-medium text-muted transition hover:border-emerald hover:text-emerald"
+        >
+          Browse All Games →
+        </button>
+      </div>
     </div>
   );
 }
