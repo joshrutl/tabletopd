@@ -5,6 +5,7 @@ import { Dices } from "lucide-react";
 import { createAnonClient } from "@/lib/supabase/admin";
 import type { Game } from "@/lib/types";
 import { cleanGame } from "@/lib/text";
+import { shareMetadata } from "@/lib/site";
 import { Poster } from "@/components/GameCard";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,15 @@ async function loadList(id: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const found = await loadList((await params).id);
-  return { title: found ? `${found.list.title} — Tabletopd` : "List not found — Tabletopd" };
+  if (!found) return { title: "List not found — Tabletopd" };
+  const { list, owner, items } = found;
+  return shareMetadata({
+    title: `${list.title} — Tabletopd`,
+    description:
+      list.description ||
+      `A list of ${items.length} board ${items.length === 1 ? "game" : "games"}${owner ? ` by @${owner}` : ""} on Tabletopd.`,
+    path: `/lists/${list.id}`,
+  });
 }
 
 export default async function SharedListPage({ params }: { params: Promise<{ id: string }> }) {

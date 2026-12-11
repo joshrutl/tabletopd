@@ -6,6 +6,7 @@ import { createAnonClient } from "@/lib/supabase/admin";
 import { parseTopFour } from "@/lib/localData";
 import { escapeLike } from "@/lib/follows";
 import { cleanGame } from "@/lib/text";
+import { shareMetadata } from "@/lib/site";
 import type { Game } from "@/lib/types";
 import { Poster } from "@/components/GameCard";
 import FollowSection from "@/components/FollowSection";
@@ -111,7 +112,15 @@ async function loadProfile(rawUsername: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }): Promise<Metadata> {
   const data = await loadProfile((await params).username);
-  return { title: data ? `@${data.profile.username} — Tabletopd` : "Profile not found — Tabletopd" };
+  if (!data) return { title: "Profile not found — Tabletopd" };
+  const { profile, owned, lists } = data;
+  return shareMetadata({
+    title: `@${profile.username} — Tabletopd`,
+    description:
+      profile.bio ||
+      `@${profile.username} on Tabletopd: ${owned.length} games owned, ${lists.length} ${lists.length === 1 ? "list" : "lists"}.`,
+    path: `/u/${profile.username}`,
+  });
 }
 
 export default async function PublicProfilePage({ params }: { params: Promise<{ username: string }> }) {
