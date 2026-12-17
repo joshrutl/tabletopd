@@ -419,8 +419,26 @@ async function buildCurated(): Promise<{ shelves: ShelfRow[]; indexed: number }>
     {
       id: "two-players",
       title: "Great at 2 Players",
-      subtitle: "The community's pick for two",
-      rows: run(byRating(sel().contains("best_at_players", pgArray([2])).gte("users_rated", 1500).lte("playing_time", 120))),
+      subtitle: "Quick, approachable head-to-heads",
+      // Best at exactly two, light-to-medium, an hour or less. Ranked by rating weighted by how many
+      // people rated it, so well-known duelers (7 Wonders Duel, Patchwork, Jaipur, Splendor Duel)
+      // come before obscure high scorers. A longer list than the other rows, since it gets thinned
+      // out by "hide what I know".
+      rows: run(
+        sel()
+          .contains("best_at_players", pgArray([2]))
+          .gte("users_rated", 5000)
+          .gte("weight", 1)
+          .lte("weight", 2.5)
+          .lte("playing_time", 60)
+          .gte("rating", 7.2)
+          .order("users_rated", { ascending: false, nullsFirst: false })
+          .limit(80),
+      ).then((r) =>
+        r
+          .sort((x, y) => Number(y.rating) * Math.log10(y.users_rated ?? 1) - Number(x.rating) * Math.log10(x.users_rated ?? 1))
+          .slice(0, 40),
+      ),
     },
     {
       id: "light-relaxing",
@@ -463,7 +481,7 @@ const cachedCurated = unstable_cache(
     if (r.shelves.length === 0) throw new NotCacheable();
     return r;
   },
-  ["discover-curated-v6"],
+  ["discover-curated-v7"],
   { revalidate: 1800 },
 );
 export async function curatedShelves(): Promise<{ shelves: ShelfRow[]; indexed: number }> {
