@@ -8,6 +8,7 @@ import { rememberCovers } from "@/lib/imageCache";
 import { createClient } from "@/lib/supabase/client";
 import { fetchFollowing } from "@/lib/follows";
 import { cleanGame } from "@/lib/text";
+import { editionKey, familyKey } from "@/lib/gameFamily";
 import GameCard, { type CardHandlers } from "./GameCard";
 
 export interface ShelfRow {
@@ -261,24 +262,35 @@ export default function DiscoverShelves({
   const friends = usePopularWithFriends(userId, shelf);
 
   // Personal rows first, then the trending row, then the moods. Games you already own, rated or
-  // played are left out (except in Trending, which shows what is hot whether or not you have it),
-  // and a game only appears in the first row that has it.
+  // played are left out (except in Trending, which shows what is hot whether or not you have it).
+  // A game only appears in the first row that has it, and so does its whole family: one card for
+  // Ticket to Ride, not its anniversary, big-box and map editions.
   const rows = useMemo(() => {
-    const seen = new Set<string>(); // ids and (lower-cased) titles: two BGG entries can share a title
+    const seen = new Set<string>(); // ids and family keys
+    // Editions of a game you already know are the same game to you.
+    const knownEditions = new Set(
+      Object.values(shelf)
+        .filter(isKnownGame)
+        .map((e) => editionKey(e.game.name)),
+    );
     const out: ShelfRow[] = [];
     for (const row of [picked, loved, friends, ...curated.rows]) {
       if (!row) continue;
+      const trending = row.id === "trending";
+      const inRow = new Set<string>();
       const games = row.games
-        .filter(
-          (g) =>
-            !seen.has(g.id) && !seen.has(g.name.toLowerCase()) && (row.id === "trending" || !isKnownGame(shelf[g.id])),
-        )
-        .filter((g, i, list) => list.findIndex((x) => x.name.toLowerCase() === g.name.toLowerCase()) === i)
+        .filter((g) => {
+          const fam = familyKey(g.name);
+          if (seen.has(g.id) || seen.has(fam) || inRow.has(fam)) return false;
+          if (!trending && (isKnownGame(shelf[g.id]) || knownEditions.has(editionKey(g.name)))) return false;
+          inRow.add(fam);
+          return true;
+        })
         .slice(0, ROW_SIZE);
       if (games.length < MIN_ROW) continue; // too thin to be a row; its games stay available to later rows
       games.forEach((g) => {
         seen.add(g.id);
-        seen.add(g.name.toLowerCase());
+        seen.add(familyKey(g.name));
       });
       out.push({ ...row, games });
     }
