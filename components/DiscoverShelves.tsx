@@ -114,35 +114,66 @@ function usePickedForYou(shelf: Shelf, topFourIds: string[]): ShelfRow | null {
   return row;
 }
 
-/** "Because you loved <your top-rated game>": the same mechanics and categories, similar weight. */
+const CYCLE_KEY = "tabletopd_loved_cycle";
+let cycleStep: number | null = null;
+/** 0, 1, 2, ... one step per visit (page load), remembered on this device, so each visit starts from a different loved game. */
+function nextCycleStep(): number {
+  if (cycleStep !== null) return cycleStep;
+  let n = 0;
+  try {
+    n = Number(localStorage.getItem(CYCLE_KEY)) || 0;
+    localStorage.setItem(CYCLE_KEY, String(n + 1));
+  } catch {
+    n = Math.floor(Math.random() * 1000);
+  }
+  cycleStep = n;
+  return n;
+}
+
+/**
+ * "Because you loved <one of your loved games>": the same mechanics and categories, similar weight.
+ * Rotates through your best-loved games (4★+, highest first, up to 8): a different one each visit,
+ * and the next one if a game has too few similar games to make a row.
+ */
 function useBecauseYouLoved(shelf: Shelf): ShelfRow | null {
-  const topId = useMemo(() => lovedGames(shelf, 1)[0]?.game.id ?? null, [shelf]);
+  const loved = useMemo(() => lovedGames(shelf, 8).map((e) => e.game.id), [shelf]);
+  const lovedKey = loved.join(",");
   const [row, setRow] = useState<ShelfRow | null>(null);
 
   useEffect(() => {
-    if (!topId) {
+    if (loved.length === 0) {
       setRow(null);
       return;
     }
     let live = true;
     const known = Object.values(shelf).filter(isKnownGame).map((e) => e.game.id).slice(0, 300);
-    fetch(`/api/discover/similar?id=${topId}&exclude=${known.join(",")}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ title: string; games: Game[] }>) : null))
-      .then((data) => {
-        if (!live) return;
-        if (!data || data.games.length === 0) return setRow(null);
-        rememberCovers(data.games);
-        setRow({ id: "loved", title: `Because You Loved ${data.title}`, subtitle: "Shares its mechanics and feel", games: data.games });
-      })
-      .catch(() => {});
+    const start = nextCycleStep() % loved.length;
+    (async () => {
+      for (let i = 0; i < loved.length; i++) {
+        const id = loved[(start + i) % loved.length];
+        try {
+          const r = await fetch(`/api/discover/similar?id=${id}&exclude=${known.join(",")}`);
+          const data = r.ok ? ((await r.json()) as { title: string; games: Game[] }) : null;
+          if (!live) return;
+          if (data && data.games.length > 0) {
+            rememberCovers(data.games);
+            setRow({ id: "loved", title: `Because You Loved ${data.title}`, subtitle: "Shares its mechanics and feel", games: data.games });
+            return;
+          }
+        } catch {
+          if (!live) return;
+        }
+      }
+      if (live) setRow(null);
+    })();
     return () => {
       live = false;
     };
-    // Only the top game decides the row; later shelf edits shouldn't refetch it.
+    // Only the list of loved games decides the row; other shelf edits shouldn't refetch it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topId]);
+  }, [lovedKey]);
 
-  return topId ? row : null;
+  return loved.length > 0 ? row : null;
 }
 
 /** Games rated 4+ by the people you follow, most-loved first (needs an account and some follows). */
