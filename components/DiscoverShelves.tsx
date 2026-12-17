@@ -53,7 +53,11 @@ function useCurated(initial: ShelfRow[]): { rows: ShelfRow[]; loaded: boolean } 
   return { rows, loaded };
 }
 
-/** "Picked for you": everything you love (4★+, Top 4, wishlist) boiled down to mechanics, categories and complexity. */
+/**
+ * "Picked for you": your whole shelf boiled down to mechanics, categories and complexity. Loved games
+ * (4★+, Top 4, wishlist) count most; the rest of the shelf (other owned or played games, middling
+ * ratings) counts for less. Games you rated under 3 are left out.
+ */
 function usePickedForYou(shelf: Shelf, topFourIds: string[]): ShelfRow | null {
   const input = useMemo(() => {
     const entries = Object.values(shelf).filter((e) => /^\d+$/.test(e.game.id));
@@ -61,15 +65,26 @@ function usePickedForYou(shelf: Shelf, topFourIds: string[]): ShelfRow | null {
       loved: entries.filter((e) => e.rating >= 4).map((e) => ({ id: e.game.id, rating: e.rating })),
       top4: topFourIds.filter((id) => /^\d+$/.test(id)),
       wishlist: entries.filter((e) => e.wishlist && !isKnownGame(e)).map((e) => e.game.id),
+      other: entries.flatMap((e) => {
+        if (e.rating >= 4) return []; // already counted as loved
+        if (e.rating >= 3) return [{ id: e.game.id, weight: 0.4 }];
+        if (e.rating > 0) return []; // disliked
+        return e.owned || isKnownGame(e) ? [{ id: e.game.id, weight: 0.5 }] : [];
+      }),
       exclude: entries.filter(isKnownGame).map((e) => e.game.id),
     };
   }, [shelf, topFourIds]);
   // Refetch only when the taste (not every little shelf edit) changes.
-  const signature = [input.loved.map((l) => l.id + l.rating).sort(), input.top4, [...input.wishlist].sort()].join("|");
+  const signature = [
+    input.loved.map((l) => l.id + l.rating).sort(),
+    input.top4,
+    [...input.wishlist].sort(),
+    input.other.map((o) => o.id + o.weight).sort(),
+  ].join("|");
   const [row, setRow] = useState<ShelfRow | null>(null);
 
   useEffect(() => {
-    if (input.loved.length + input.top4.length + input.wishlist.length < 2) {
+    if (input.loved.length + input.top4.length + input.wishlist.length + input.other.length < 2) {
       setRow(null);
       return;
     }

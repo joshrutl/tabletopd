@@ -533,6 +533,8 @@ export interface PickedInput {
   loved: Array<{ id: string; rating: number }>;
   top4: string[];
   wishlist: string[];
+  /** The rest of the shelf (other owned or played games, middling ratings), each with a small weight */
+  other?: Array<{ id: string; weight: number }>;
   /** Games they own, played or rated: never recommended */
   exclude: string[];
 }
@@ -554,6 +556,7 @@ export async function pickedForYou(input: PickedInput): Promise<{ subtitle: stri
   for (const l of input.loved.slice(0, 60)) add(l.id, 1 + Math.max(0, Math.min(1, l.rating - 4)) * 0.5);
   for (const id of input.top4.slice(0, 4)) add(id, 2);
   for (const id of input.wishlist.slice(0, 40)) add(id, 0.8);
+  for (const o of (input.other ?? []).slice(0, 200)) add(o.id, o.weight); // the rest of the shelf, at a lower weight
   if (importance.size < 2) return null;
 
   // Index rows for these games; a few missing ones (not in the index yet) are fetched from BGG.
@@ -578,14 +581,24 @@ export async function pickedForYou(input: PickedInput): Promise<{ subtitle: stri
 
   const skip = new Set([...input.exclude.filter(ok).map(Number), ...importance.keys()]); // owned/played, and the seeds themselves
   const skipList = [...skip].slice(0, 500);
-  const pool = (column: "mechanics" | "categories", values: string[]) => {
+  // Complexity is a hard limit, not just a nudge: a shelf that says "around 1.8" must not lead with a
+  // 3.1. Candidates must be within `band` of the user's typical complexity (widened if that leaves too few).
+  const pool = (column: "mechanics" | "categories", values: string[], band: number) => {
     if (values.length === 0) return Promise.resolve<MetaRecord[]>([]);
     let qb = sb.from("game_meta").select(COLS).gte("users_rated", 500).overlaps(column, pgArray(values));
+    if (taste.weight) qb = qb.gte("weight", Math.max(1, taste.weight - band)).lte("weight", taste.weight + band);
     if (skipList.length) qb = qb.not("bgg_id", "in", `(${skipList.join(",")})`);
     return run(qb.order("rating", { ascending: false, nullsFirst: false }).limit(250));
   };
-  const [byMechanic, byCategory] = await Promise.all([pool("mechanics", topMechanics), pool("categories", topCategories)]);
-  const candidates = [...new Map([...byMechanic, ...byCategory].map((r) => [r.bgg_id, r])).values()].filter((r) => !skip.has(r.bgg_id));
+  let candidates: MetaRecord[] = [];
+  for (const band of taste.weight ? [0.7, 1.1, 1.6] : [0]) {
+    const [byMechanic, byCategory] = await Promise.all([
+      pool("mechanics", topMechanics, band),
+      pool("categories", topCategories, band),
+    ]);
+    candidates = [...new Map([...byMechanic, ...byCategory].map((r) => [r.bgg_id, r])).values()].filter((r) => !skip.has(r.bgg_id));
+    if (candidates.length >= SHELF_SIZE * 2) break;
+  }
 
   const ranked = candidates
     .map((r) => ({ r, s: matchScore(r, taste) }))

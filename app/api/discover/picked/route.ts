@@ -8,7 +8,7 @@ const ids = (v: unknown, max: number): string[] =>
 
 /**
  * "Picked for you": POST /api/discover/picked
- *   { loved: [{id, rating}], top4: [id], wishlist: [id], exclude: [id] }
+ *   { loved: [{id, rating}], top4: [id], wishlist: [id], other: [{id, weight}], exclude: [id] }
  * The lists are the user's own games (sent from the browser, so nothing here reads their account).
  * A POST because the lists can be long.
  */
@@ -23,8 +23,13 @@ export async function POST(req: NextRequest) {
     .filter((l): l is { id: string; rating: number } => typeof l?.id === "string" && /^\d{1,9}$/.test(l.id) && Number(l.rating) >= 4)
     .map((l) => ({ id: l.id, rating: Number(l.rating) }))
     .slice(0, 60);
+  const other = (Array.isArray(body.other) ? body.other : [])
+    .filter((o): o is { id: string; weight: number } => typeof o?.id === "string" && /^\d{1,9}$/.test(o.id) && Number(o.weight) > 0)
+    .map((o) => ({ id: o.id, weight: Math.min(1, Number(o.weight)) }))
+    .slice(0, 200);
   const result = await pickedForYou({
     loved,
+    other,
     top4: ids(body.top4, 4),
     wishlist: ids(body.wishlist, 40),
     exclude: ids(body.exclude, 500),

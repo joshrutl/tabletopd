@@ -21,6 +21,9 @@ const EDITION_WORDS = new RegExp(
       "pocket",
       "travel",
       "master set",
+      "complete (?:collection|edition)",
+      "game of the year(?: edition)?",
+      "collection",
     ].join("|") +
     ")\\b",
   "g",
