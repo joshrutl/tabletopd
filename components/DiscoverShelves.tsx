@@ -261,14 +261,18 @@ export default function DiscoverShelves({
   const friends = usePopularWithFriends(userId, shelf);
 
   // Personal rows first, then the trending row, then the moods. Games you already own, rated or
-  // played are left out, and a game only appears in the first row that has it.
+  // played are left out (except in Trending, which shows what is hot whether or not you have it),
+  // and a game only appears in the first row that has it.
   const rows = useMemo(() => {
     const seen = new Set<string>(); // ids and (lower-cased) titles: two BGG entries can share a title
     const out: ShelfRow[] = [];
     for (const row of [picked, loved, friends, ...curated.rows]) {
       if (!row) continue;
       const games = row.games
-        .filter((g) => !seen.has(g.id) && !seen.has(g.name.toLowerCase()) && !isKnownGame(shelf[g.id]))
+        .filter(
+          (g) =>
+            !seen.has(g.id) && !seen.has(g.name.toLowerCase()) && (row.id === "trending" || !isKnownGame(shelf[g.id])),
+        )
         .filter((g, i, list) => list.findIndex((x) => x.name.toLowerCase() === g.name.toLowerCase()) === i)
         .slice(0, ROW_SIZE);
       if (games.length < MIN_ROW) continue; // too thin to be a row; its games stay available to later rows

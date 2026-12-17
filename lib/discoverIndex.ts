@@ -205,9 +205,12 @@ function playerTier(r: MetaRecord, players: number | null): number {
   return hit(r.best_at_players) ? 0 : hit(r.recommended_at_players) ? 1 : 2;
 }
 
-/** Below this many games with real activity, Trending is topped up with recent, well-rated games. */
-const MIN_ACTIVE = 12;
-const BACKFILL_TO = 24;
+/**
+ * Trending always ends with a tail of recent, well-rated games (ranked below every game with real
+ * activity). The people on Tabletopd have usually already shelved the games they were active on, and
+ * those are hidden from their own Discover, so without the tail the row would shrink to a few cards.
+ */
+const BACKFILL_EXTRA = 40;
 
 /**
  * game_id -> trending score. The score comes from the `game_trending` view: all-time shelf entries
@@ -234,7 +237,8 @@ async function trendingIds(): Promise<Map<number, number>> {
   } catch {
     /* no trending data */
   }
-  if (out.size < MIN_ACTIVE) {
+  {
+    const real = out.size;
     const fill = await run(
       sb
         .from("game_meta")
@@ -243,10 +247,10 @@ async function trendingIds(): Promise<Map<number, number>> {
         .gte("rating", 7.5)
         .gte("users_rated", 300)
         .order("users_rated", { ascending: false, nullsFirst: false })
-        .limit(BACKFILL_TO * 2),
+        .limit(BACKFILL_EXTRA * 2),
     );
     for (const r of fill) {
-      if (out.size >= BACKFILL_TO) break;
+      if (out.size >= real + BACKFILL_EXTRA) break;
       if (!out.has(r.bgg_id)) out.set(r.bgg_id, 0);
     }
   }
@@ -386,6 +390,8 @@ export interface ShelfRow {
 // A few more than a row shows: games you already own are dropped in the browser, and so are
 // games that appeared in a higher row.
 const SHELF_SIZE = 24;
+/** Trending is longer than the other rows: it is the one most likely to be thinned out by "hide what I know". */
+const TRENDING_SHELF_SIZE = 60;
 const MIN_SHELF = 4;
 
 /** Shelves that are the same for everybody. Cached for 30 minutes (and only when there is something to show). */
@@ -405,7 +411,8 @@ async function buildCurated(): Promise<{ shelves: ShelfRow[]; indexed: number }>
       rows:
         trending.size >= MIN_SHELF
           ? run(sel().in("bgg_id", [...trending.keys()])).then((r) =>
-              r.sort((a, b) => (trending.get(b.bgg_id) ?? 0) - (trending.get(a.bgg_id) ?? 0)).slice(0, SHELF_SIZE),
+              r.sort((a, b) => (trending.get(b.bgg_id) ?? 0) - (trending.get(a.bgg_id) ?? 0) || (b.users_rated ?? 0) - (a.users_rated ?? 0))
+                .slice(0, TRENDING_SHELF_SIZE),
             )
           : Promise.resolve([]),
     },
@@ -422,8 +429,8 @@ async function buildCurated(): Promise<{ shelves: ShelfRow[]; indexed: number }>
       rows: run(
         byRating(
           sel()
-            .gte("weight", 1.6)
-            .lt("weight", 2.4)
+            .gte("weight", 1)
+            .lte("weight", 2)
             .gte("rating", 7)
             .gte("users_rated", 2000)
             .lte("playing_time", 75)
@@ -432,10 +439,10 @@ async function buildCurated(): Promise<{ shelves: ShelfRow[]; indexed: number }>
       ),
     },
     {
-      id: "under-45",
-      title: "Under 45 Minutes",
+      id: "under-30",
+      title: "Under 30 Minutes",
       subtitle: "Big fun, small time slot",
-      rows: run(byRating(sel().gte("playing_time", 10).lt("playing_time", 45).gte("rating", 7).gte("users_rated", 2000))),
+      rows: run(byRating(sel().gte("playing_time", 10).lt("playing_time", 30).gte("rating", 7).gte("users_rated", 2000))),
     },
   ];
 
@@ -456,7 +463,7 @@ const cachedCurated = unstable_cache(
     if (r.shelves.length === 0) throw new NotCacheable();
     return r;
   },
-  ["discover-curated-v4"],
+  ["discover-curated-v6"],
   { revalidate: 1800 },
 );
 export async function curatedShelves(): Promise<{ shelves: ShelfRow[]; indexed: number }> {
